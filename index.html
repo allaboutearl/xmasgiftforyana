@@ -13,12 +13,12 @@
     <title>Our Little Christmas Home</title>
     <meta
       name="description"
-      content="A cozy, interactive 2D pixel-art Christmas house where Yana, Usagi, Yuno, Reze, and Zero Two celebrate Christmas together."
+      content="A cozy, interactive 2D pixel-art Christmas house where Yana, Usagi, Yuno, Reze, Zero Two, Lucy, and Santa Klaus celebrate Christmas together."
     />
     <meta property="og:title" content="Our Little Christmas Home" />
     <meta
       property="og:description"
-      content="A cozy, interactive 2D pixel-art Christmas house where Yana, Usagi, Yuno, Reze, and Zero Two celebrate Christmas together."
+      content="A cozy, interactive 2D pixel-art Christmas house where Yana, Usagi, Yuno, Reze, Zero Two, Lucy, and Santa Klaus celebrate Christmas together."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -28,9 +28,56 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Silkscreen:wght@400;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <link rel="stylesheet" href="./css/style.css" />
   </head>
-  <body class="bg-[#120e18] text-[#fdf6e9] overflow-hidden select-none">
-    <div id="root"></div>
-    <script type="module" src="./src/main.jsx"></script>
+  <body>
+    <main id="app" class="app-root">
+      <!-- Phaser HTML5 Canvas Container -->
+      <div
+        id="game-container"
+        class="game-container"
+        aria-label="Our Little Christmas Home interactive pixel-art canvas"
+      ></div>
+
+      <!-- Loading Screen (visible immediately so the page is never blank white!) -->
+      <div id="loading-screen" class="loading-screen" role="status" aria-live="polite">
+        <div class="loading-icon animate-soft-float" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+            <path d="M20 3v4" /><path d="M22 5h-4" /><path d="M4 17v2" /><path d="M5 18H3" />
+          </svg>
+        </div>
+        <h1 class="loading-title font-display">Our Little Christmas Home</h1>
+        <p id="loading-status" class="loading-subtitle">Warming the fireplace and lighting the tree...</p>
+        <div class="loading-track">
+          <div id="loading-bar" class="loading-bar" style="width: 6%"></div>
+        </div>
+        <span id="loading-pct" class="loading-pct">0%</span>
+      </div>
+
+      <!-- Dynamic UI Overlays injected and controlled by js/ui.js -->
+      <div id="ui-layer" class="ui-layer"></div>
+
+      <noscript>
+        <div class="noscript-banner">
+          Please enable JavaScript to enter Our Little Christmas Home.
+        </div>
+      </noscript>
+    </main>
+
+    <!-- Pure Vanilla ES6+ JavaScript (no React, no Vite, no JSX, no TypeScript, no build step required) -->
+    <script src="./js/vendor/phaser.min.js" defer></script>
+    <script src="./js/houseData.js" defer></script>
+    <script src="./js/dialogueData.js" defer></script>
+    <script src="./js/pathfinding.js" defer></script>
+    <script src="./js/textures.js" defer></script>
+    <script src="./js/audio.js" defer></script>
+    <script src="./js/cinematicController.js" defer></script>
+    <script src="./js/santaEventController.js" defer></script>
+    <script src="./js/dinnerEventController.js" defer></script>
+    <script src="./js/houseScene.js" defer></script>
+    <script src="./js/letterData.js" defer></script>
+    <script src="./js/ui.js" defer></script>
+    <script src="./js/main.js" defer></script>
   </body>
 </html>

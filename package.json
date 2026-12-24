@@ -4,11 +4,12 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "vite build",
-    "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "node -e \"import('esbuild').then(e => e.build({entryPoints:['src/main.jsx'],bundle:true,write:false,format:'esm',loader:{'.css':'empty'},external:['react','react-dom','react-dom/client','phaser','lucide-react']})).then(() => console.log('JS check OK')).catch(err => {console.error(err); process.exit(1);})\""
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node -e \"console.log('Static HTML/CSS/JS ready for GitHub Pages')\"",
+    "preview": "node server.js",
+    "clean": "rm -rf dist",
+    "lint": "node --input-type=module -e \"import fs from 'node:fs'; import cp from 'node:child_process'; const files=['server.js',...fs.readdirSync('js').filter(f=>f.endsWith('.js')).map(f=>'js/'+f)]; for(const f of files){cp.execFileSync(process.execPath,['--check',f],{stdio:'inherit'});} console.log('Syntax check OK ('+files.length+' files)');\""
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

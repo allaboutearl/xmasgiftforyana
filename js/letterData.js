@@ -1,8 +1,16 @@
-import React from 'react';
-
-// Authentic handwritten custom SVG ink signature for "Klaus".
-// Consistent across the entire experience — never uses a generic computer cursive font.
-const SIGNATURE_STROKES = [
+// Personal Christmas letter paragraphs and handwritten SVG signature data
+// Extracted verbatim from original project components.
+(function () {
+  window.XmasApp = window.XmasApp || {};
+  window.XmasApp.LETTER_PARAGRAPHS = [
+  'merry christmas, my darling',
+  'i made this little christmas world for you because i wanted to give you something different. something you could explore, something that would make you smile, and something that would remind you how special you are to me',
+  'every little detail was made with you in mind. thank you for being part of my life and for giving me so many moments worth remembering. i may not always have the perfect words to express how much you mean to me, but i hope the little things i do for you can show it in their own way',
+  'i hope this christmas brings you happiness, comfort, and beautiful memories. you deserve so many good things, not just today but every day ',
+  'and whenever you visit this little house, i hope it reminds you that someone put so much thought into making something special just for you',
+  'merry christmas, my favorite person',
+];
+  window.XmasApp.SIGNATURE_STROKES = [
   // Distinctive capital "K" left stem with gentle top serif and slight slant
   {
     id: 'k-stem',
@@ -76,40 +84,4 @@ const SIGNATURE_STROKES = [
     width: 2.0,
   },
 ];
-
-export default function KlausSignature({ animate = false, done = false, className = '' }) {
-  return (
-    <svg
-      viewBox="0 0 212 78"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      role="img"
-      aria-label="Handwritten signature: Klaus"
-      className={`overflow-visible select-none ${className}`}
-    >
-      {SIGNATURE_STROKES.map((s) => {
-        const cls = done
-          ? 'sig-stroke sig-stroke-done'
-          : animate
-            ? 'sig-stroke sig-stroke-animate'
-            : 'sig-stroke';
-        return (
-          <path
-            key={s.id}
-            d={s.d}
-            stroke="#6e1828"
-            strokeWidth={s.width}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className={cls}
-            style={{
-              '--len': `${s.len}px`,
-              '--dur': `${s.dur}s`,
-              '--delay': `${s.delay}s`,
-            }}
-          />
-        );
-      })}
-    </svg>
-  );
-}
+})();
