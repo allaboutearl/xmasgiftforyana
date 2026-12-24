@@ -12,21 +12,27 @@
 
   const SPRITE_FILES = [
     'yana_front', 'yana_side1', 'yana_back', 'yana_w_front', 'yana_w_side1', 'yana_w_side2', 'yana_w_back',
+    'yana_sit_down', 'yana_sit_up',
     'yuno_front', 'yuno_side1', 'yuno_back', 'yuno_w_front', 'yuno_w_side1', 'yuno_w_back1', 'yuno_w_back2',
+    'yuno_sit_down', 'yuno_sit_up',
     'reze_front', 'reze_happy', 'reze_back', 'reze_w_front', 'reze_w_side1', 'reze_w_side2', 'reze_w_back',
     'reze_w_side_f0', 'reze_w_side_f1', 'reze_w_side_f2', 'reze_w_side_f3',
+    'reze_sit_down', 'reze_sit_up',
     'zerotwo_front', 'zerotwo_pose1', 'zerotwo_happy', 'zerotwo_smile',
     'zerotwo_w_side1', 'zerotwo_w_side2', 'zerotwo_w_front', 'zerotwo_w_side3', 'zerotwo_w_back',
-    'usagi_front', 'usagi_side', 'usagi_back', 'usagi_hop1', 'usagi_hop2', 'usagi_happy',
-    'usagi_jump', 'usagi_bounce', 'usagi_roll', 'usagi_sleep',
-    'usagi_wink', 'usagi_cheer', 'usagi_sing', 'usagi_curious',
-    // Santa Klaus sprite set (side/walk/kneel/sack face RIGHT; seated uses chairless createSeatedTexture!)
+    'zerotwo_sit_down', 'zerotwo_sit_up',
+    // Clean verified Usagi sprites only (broken/warped frames excluded: happy, bounce, wink, sing, roll, jump)
+    'usagi_front', 'usagi_side', 'usagi_back', 'usagi_hop1', 'usagi_hop2',
+    'usagi_sleep', 'usagi_cheer', 'usagi_curious',
+    // Santa Klaus sprite set + dedicated chairless sitting sprites (never reuse santa_sit.png which has a baked-in chair!)
     'santa_front', 'santa_back', 'santa_side', 'santa_idle',
+    'santa_sit_down', 'santa_sit_up',
     'santa_walk1', 'santa_walk2', 'santa_walk3',
     'santa_sack', 'santa_sack_run', 'santa_kneel',
     'santa_curious', 'santa_hum', 'santa_shy', 'santa_sparkle', 'santa_wave',
     // Lucy sprite set (lucy_side faces LEFT)
     'lucy_front', 'lucy_side', 'lucy_side_r', 'lucy_back',
+    'lucy_sit_down', 'lucy_sit_up',
     'lucy_w_down0', 'lucy_w_down1', 'lucy_w_down2', 'lucy_w_down3',
     'lucy_w_side0', 'lucy_w_side1', 'lucy_w_side2', 'lucy_w_side3',
     'lucy_w_up0', 'lucy_w_up1', 'lucy_w_up2', 'lucy_w_up3',
@@ -41,6 +47,17 @@
     usagi: true,
     santa: false,
     lucy: true,
+  };
+
+  // Measured pelvis/hip contact Y ratios inside each dedicated sitting sprite canvas.
+  // Switching originY to the hip line anchors every character's pelvis directly onto the chair cushion!
+  const CHAR_HIP_ORIGIN_Y = {
+    yana:    { down: 0.765, up: 0.779 },
+    yuno:    { down: 0.765, up: 0.779 },
+    reze:    { down: 0.772, up: 0.779 },
+    zerotwo: { down: 0.779, up: 0.787 },
+    lucy:    { down: 0.765, up: 0.757 },
+    santa:   { down: 0.779, up: 0.794 },
   };
 
   class HouseScene extends Phaser.Scene {
@@ -64,6 +81,11 @@
       this.usagiState = 'follow';
       this.usagiStateTimer = 0;
       this.usagiWanderTarget = null;
+      this.usagiAnimState = 'idle_standing';
+      this.yanaAnimState = 'idle_standing';
+      this.charAnimTimers = new Map();
+      this.charAnimTweens = new Map();
+      this.charBaseScales = new Map();
       this.dialogCounters = { usagi: 0, yuno: 0, reze: 0, zerotwo: 0, santa: 0, lucy: 0 };
       this.nearestInteract = null;
       this.occupiedSeats = new Set();
@@ -146,7 +168,6 @@
       } = window.XmasApp;
 
       generateHouseTextures(this);
-      this.createSeatedTextures();
       this.createAnimations();
       this.buildHouseMap();
       this.pathfinder = new HousePathfinder(this.solidRects);
@@ -208,53 +229,24 @@
     }
 
     restoreSavedProgress() {
-      const p = this.loadProgress();
-      if (p.santaCompleted || p.letterRevealed) {
-        if (this.santaEvent) {
-          this.santaEvent.giftOpened = true;
-          this.santaEvent.contentsRevealed = true;
-          if (p.santaCompleted) {
-            this.santaEvent.state = 'COMPLETED';
-          }
-        }
-        this.syncGiftBoxState();
-        this.callbacks.onSantaEventState?.(p.santaCompleted ? 'COMPLETED' : 'AVAILABLE');
-      } else {
-        this.callbacks.onSantaEventState?.('AVAILABLE');
+      // Every fresh load/reload begins with the Christmas box CLOSED, zero contents visible,
+      // Santa Claus event NOT yet triggered, and Christmas Dinner LOCKED until Santa finishes.
+      if (this.santaEvent) {
+        this.santaEvent.state = 'AVAILABLE';
+        this.santaEvent.giftOpened = false;
+        this.santaEvent.contentsRevealed = false;
       }
-
-      if (p.dinnerCompleted) {
-        if (this.dinnerEvent) this.dinnerEvent.state = 'COMPLETED';
-        this.syncDinnerIndicator(false);
-        this.callbacks.onDinnerStateChange?.('COMPLETED');
-      } else if (p.dinnerUnlocked || p.santaCompleted) {
-        if (this.dinnerEvent) this.dinnerEvent.state = 'UNLOCKED';
-        this.syncDinnerIndicator(true);
-        this.callbacks.onDinnerStateChange?.('UNLOCKED');
-      } else {
-        this.syncDinnerIndicator(false);
-        this.callbacks.onDinnerStateChange?.('LOCKED');
+      if (this.dinnerEvent) {
+        this.dinnerEvent.state = 'LOCKED';
       }
+      this.syncGiftBoxState();
+      this.syncDinnerIndicator(false);
+      this.callbacks.onSantaEventState?.('AVAILABLE');
+      this.callbacks.onDinnerStateChange?.('LOCKED');
     }
 
-    createSeatedTextures() {
-      const { createSeatedTexture } = window.XmasApp;
-      // Calibrated per-character seated silhouettes using real opaque sprite bounds.
-      // Santa Klaus uses a chairless generated seated texture so NO duplicate chair appears!
-      const optsByChar = {
-        yana:    { hipRatio: 0.65, kneeRatio: 0.80, dropRatio: 0.12 },
-        yuno:    { hipRatio: 0.64, kneeRatio: 0.79, dropRatio: 0.12 },
-        reze:    { hipRatio: 0.64, kneeRatio: 0.80, dropRatio: 0.12 },
-        zerotwo: { hipRatio: 0.64, kneeRatio: 0.80, dropRatio: 0.12 },
-        lucy:    { hipRatio: 0.65, kneeRatio: 0.81, dropRatio: 0.11 },
-        santa:   { hipRatio: 0.66, kneeRatio: 0.81, dropRatio: 0.11 },
-      };
-      ['yana', 'yuno', 'reze', 'zerotwo', 'lucy', 'santa'].forEach((k) => {
-        const o = optsByChar[k] || {};
-        createSeatedTexture(this, `${k}_front`, `${k}_sit_down`, 'down', o);
-        createSeatedTexture(this, `${k}_back`, `${k}_sit_up`, 'up', o);
-      });
-    }
+    // Dedicated sitting sprites (*_sit_down.png / *_sit_up.png) are loaded directly from ./assets/sprites/.
+    // Standing sprites are NEVER sliced or reused as sitting poses.
 
     createAnimations() {
       const mk = (key, frames, rate, repeat = -1) => {
@@ -311,11 +303,20 @@
       mk('zerotwo_walk_up', ['zerotwo_w_back', 'zerotwo_w_back'], 5);
       mk('zerotwo_walk_side', ['zerotwo_w_side1', 'zerotwo_w_side2', 'zerotwo_w_side3'], 6.5);
 
-      // USAGI
-      mk('usagi_idle', ['usagi_front', 'usagi_happy'], 1.5);
-      mk('usagi_hop', ['usagi_hop1', 'usagi_hop2', 'usagi_bounce'], 6.8);
+      // USAGI — clean verified frames ONLY (no warped/flickering happy/bounce/wink/sing/roll/jump)
+      mk('usagi_idle_standing', ['usagi_front'], 1);
+      mk('usagi_idle_sitting', ['usagi_cheer'], 1);
+      mk('usagi_sitting_transition', ['usagi_front', 'usagi_cheer'], 9, 0);
+      mk('usagi_standing_transition', ['usagi_cheer', 'usagi_front'], 9, 0);
+      mk('usagi_idle', ['usagi_front'], 1);
+      mk('usagi_sit_down', ['usagi_cheer'], 1);
+      mk('usagi_sit_up', ['usagi_back'], 1);
+      mk('usagi_side', ['usagi_side'], 1);
+      mk('usagi_back', ['usagi_back'], 1);
+      mk('usagi_hop', ['usagi_hop1', 'usagi_hop2'], 6.0);
       mk('usagi_sleep', ['usagi_sleep'], 1);
-      mk('usagi_cheer', ['usagi_cheer', 'usagi_wink', 'usagi_sing'], 2.4);
+      mk('usagi_curious', ['usagi_curious'], 1);
+      mk('usagi_cheer', ['usagi_cheer'], 1);
 
       // SANTA KLAUS — uses chairless generated santa_sit_down / santa_sit_up (NO extra chair sprite!)
       mk('santa_idle_down', ['santa_front'], 1);
@@ -346,12 +347,196 @@
       mk('lucy_walk_down', ['lucy_w_down0', 'lucy_w_down1', 'lucy_w_down2', 'lucy_w_down3'], 7.0);
       mk('lucy_walk_up', ['lucy_w_up0', 'lucy_w_up1', 'lucy_w_up2', 'lucy_w_up3'], 7.0);
       mk('lucy_walk_side', ['lucy_w_side0', 'lucy_w_side1', 'lucy_w_side2', 'lucy_w_side3'], 7.2);
+    // Explicit 4-state animation registrations for every human character
+      ['yana', 'yuno', 'reze', 'zerotwo', 'lucy', 'santa'].forEach((k) => {
+        mk(`${k}_idle_standing`, [`${k}_front`], 1);
+        mk(`${k}_idle_sitting`, [`${k}_sit_down`], 1);
+        mk(`${k}_sitting_transition`, [`${k}_front`, `${k}_sit_down`], 10, 0);
+        mk(`${k}_standing_transition`, [`${k}_sit_down`, `${k}_front`], 10, 0);
+      });
+    }
+
+    getCharBaseScale(sprite) {
+      if (!sprite) return { x: 0.54, y: 0.54 };
+      if (!this.charBaseScales.has(sprite)) {
+        this.charBaseScales.set(sprite, { x: sprite.scaleX || 0.54, y: sprite.scaleY || 0.54 });
+      }
+      return this.charBaseScales.get(sprite);
+    }
+
+    clearCharAnimTransition(sprite) {
+      if (!sprite) return;
+      const oldTimer = this.charAnimTimers.get(sprite);
+      if (oldTimer) {
+        oldTimer.remove(false);
+        this.charAnimTimers.delete(sprite);
+      }
+      const oldTween = this.charAnimTweens.get(sprite);
+      if (oldTween) {
+        oldTween.stop();
+        this.charAnimTweens.delete(sprite);
+      }
+    }
+
+    getCharSitOriginY(charKey, facing) {
+      if (charKey === 'usagi') return 0.95;
+      const entry = CHAR_HIP_ORIGIN_Y[charKey];
+      if (!entry) return 0.77;
+      return facing === 'up' ? entry.up : entry.down;
+    }
+
+    // Unified 4-state animation manager:
+    //   'idle_standing' | 'idle_sitting' | 'sitting_transition' | 'standing_transition'
+    setCharAnimState(sprite, charKey, nextState, facing = 'down', opts = {}) {
+      if (!sprite || !sprite.active) return;
+      const base = this.getCharBaseScale(sprite);
+      const isUp = facing === 'up';
+      const standOriginY = charKey === 'usagi' ? 0.95 : 0.96;
+      const sitOriginY = this.getCharSitOriginY(charKey, facing);
+      const setRecorded = (val) => {
+        if (charKey === 'yana') this.yanaAnimState = val;
+        else if (charKey === 'usagi') this.usagiAnimState = val;
+        else if (charKey === 'santa' && this.santaNpc) this.santaNpc.animState = val;
+        else if (this.npcs?.[charKey]) this.npcs[charKey].animState = val;
+        sprite.setData?.('animState', val);
+      };
+
+      const currentState = sprite.getData?.('animState') || null;
+      const currentFacing = sprite.getData?.('animFacing') || null;
+      if (
+        !opts.force &&
+        currentState === nextState &&
+        currentFacing === facing &&
+        (nextState === 'idle_standing' || nextState === 'idle_sitting')
+      ) {
+        return;
+      }
+
+      this.clearCharAnimTransition(sprite);
+      sprite.setData?.('animFacing', facing);
+      setRecorded(nextState);
+      sprite.setRotation(0);
+      if (sprite.anims) sprite.anims.timeScale = 1;
+
+      if (nextState === 'idle_standing') {
+        sprite.setOrigin(0.5, standOriginY);
+        sprite.setScale(base.x, base.y);
+        if (charKey === 'usagi') {
+          if (facing === 'up') {
+            sprite.setFlipX(false).play('usagi_back', true);
+          } else if (facing === 'left' || facing === 'right') {
+            sprite.setFlipX(facing === 'right').play('usagi_side', true);
+          } else {
+            sprite.setFlipX(false).play('usagi_idle_standing', true);
+          }
+        } else {
+          this.playCharIdleAnim(sprite, charKey, facing);
+        }
+        return;
+      }
+
+      if (nextState === 'idle_sitting') {
+        sprite.setOrigin(0.5, sitOriginY);
+        sprite.setScale(base.x, base.y);
+        if (charKey === 'usagi') {
+          sprite.setFlipX(facing === 'right').play(isUp ? 'usagi_sit_up' : 'usagi_idle_sitting', true);
+        } else {
+          this.playCharSitAnim(sprite, charKey, facing);
+        }
+        return;
+      }
+
+      if (nextState === 'sitting_transition') {
+        const sitKey = isUp ? `${charKey}_sit_up` : `${charKey}_sit_down`;
+        const standKey = isUp ? `${charKey}_idle_up` : `${charKey}_idle_down`;
+        sprite.setFlipX(charKey === 'usagi' ? facing === 'right' : false);
+        sprite.setOrigin(0.5, sitOriginY);
+        if (this.anims.exists(charKey === 'usagi' ? 'usagi_idle_standing' : standKey)) {
+          sprite.play(charKey === 'usagi' ? 'usagi_idle_standing' : standKey, true);
+        }
+        const tw = this.tweens.add({
+          targets: sprite,
+          scaleX: base.x * 1.04,
+          scaleY: base.y * 0.92,
+          duration: 105,
+          ease: 'Sine.easeIn',
+          onComplete: () => {
+            if (!sprite.active) return;
+            sprite.setOrigin(0.5, sitOriginY);
+            if (this.anims.exists(sitKey)) {
+              sprite.play(sitKey, true);
+            } else {
+              this.playCharSitAnim(sprite, charKey, facing);
+            }
+            const settleTw = this.tweens.add({
+              targets: sprite,
+              scaleX: base.x,
+              scaleY: base.y,
+              duration: 145,
+              ease: 'Sine.easeOut',
+              onComplete: () => {
+                this.charAnimTweens.delete(sprite);
+                setRecorded('idle_sitting');
+                if (opts.onComplete) opts.onComplete();
+              },
+            });
+            this.charAnimTweens.set(sprite, settleTw);
+          },
+        });
+        this.charAnimTweens.set(sprite, tw);
+        return;
+      }
+
+      if (nextState === 'standing_transition') {
+        const sitKey = isUp ? `${charKey}_sit_up` : `${charKey}_sit_down`;
+        sprite.setFlipX(charKey === 'usagi' ? facing === 'right' : false);
+        sprite.setOrigin(0.5, standOriginY);
+        if (this.anims.exists(sitKey)) {
+          sprite.play(sitKey, true);
+        }
+        const tw = this.tweens.add({
+          targets: sprite,
+          scaleX: base.x * 1.03,
+          scaleY: base.y * 0.93,
+          duration: 90,
+          ease: 'Sine.easeIn',
+          onComplete: () => {
+            if (!sprite.active) return;
+            sprite.setOrigin(0.5, standOriginY);
+            if (charKey === 'usagi') {
+              sprite.play(isUp ? 'usagi_back' : 'usagi_idle_standing', true);
+            } else {
+              this.playCharIdleAnim(sprite, charKey, facing);
+            }
+            const riseTw = this.tweens.add({
+              targets: sprite,
+              scaleX: base.x,
+              scaleY: base.y,
+              duration: 125,
+              ease: 'Sine.easeOut',
+              onComplete: () => {
+                this.charAnimTweens.delete(sprite);
+                setRecorded('idle_standing');
+                if (opts.onComplete) opts.onComplete();
+              },
+            });
+            this.charAnimTweens.set(sprite, riseTw);
+          },
+        });
+        this.charAnimTweens.set(sprite, tw);
+      }
     }
 
     playCharIdleAnim(sprite, charKey, facing) {
       const f = facing || 'down';
       sprite.setRotation(0);
       if (sprite.anims) sprite.anims.timeScale = 1;
+      if (charKey === 'usagi') {
+        sprite.setFlipX(f === 'right');
+        const key = f === 'up' ? 'usagi_back' : (f === 'left' || f === 'right') ? 'usagi_side' : 'usagi_idle_standing';
+        if (sprite.anims?.currentAnim?.key !== key) sprite.play(key, true);
+        return;
+      }
       if (f === 'up') {
         sprite.setFlipX(false);
         sprite.play(`${charKey}_idle_up`, true);
@@ -386,10 +571,16 @@
 
     playCharSitAnim(sprite, charKey, facing) {
       sprite.setRotation(0);
+      if (charKey === 'usagi') {
+        sprite.setFlipX(facing === 'right');
+        const key = facing === 'up' ? 'usagi_sit_up' : 'usagi_idle_sitting';
+        if (sprite.anims?.currentAnim?.key !== key) sprite.play(key, true);
+        return;
+      }
       sprite.setFlipX(false);
       const animKey = facing === 'up' ? `${charKey}_sit_up` : `${charKey}_sit_down`;
       if (this.anims.exists(animKey)) {
-        sprite.play(animKey, true);
+        if (sprite.anims?.currentAnim?.key !== animKey) sprite.play(animKey, true);
       } else {
         this.playCharIdleAnim(sprite, charKey, facing);
       }
@@ -720,10 +911,12 @@
     }
 
     syncGiftBoxState() {
+      const santaState = this.santaEvent?.state || 'AVAILABLE';
+      const eventActiveOrDone = santaState === 'PLAYING' || santaState === 'COMPLETED';
       const canPrompt = Boolean(this.santaEvent?.canPrompt());
-      const giftOpen = Boolean(this.santaEvent?.isGiftOpen());
-      const contentsRevealed = Boolean(this.santaEvent?.areContentsRevealed());
-      const isPlaying = Boolean(this.santaEvent?.isPlaying());
+      const giftOpen = eventActiveOrDone && Boolean(this.santaEvent?.isGiftOpen());
+      const contentsRevealed = eventActiveOrDone && Boolean(this.santaEvent?.areContentsRevealed());
+      const isPlaying = santaState === 'PLAYING';
 
       if (this.specialGiftSprite) {
         this.specialGiftSprite.setVisible(!giftOpen);
@@ -787,14 +980,16 @@
         .setOrigin(0.5, 0.96)
         .setScale(0.54)
         .setDepth(startY);
-      this.playCharIdleAnim(this.yana, 'yana', 'down');
+      this.charBaseScales.set(this.yana, { x: 0.54, y: 0.54 });
+      this.setCharAnimState(this.yana, 'yana', 'idle_standing', 'down', { force: true });
 
       this.usagiShadow = addShadow(startX - 42, startY + 8, 26, 10);
       this.usagi = this.add.sprite(startX - 42, startY + 8, 'usagi_front')
         .setOrigin(0.5, 0.95)
         .setScale(0.62)
         .setDepth(startY + 8);
-      this.usagi.play('usagi_idle');
+      this.charBaseScales.set(this.usagi, { x: 0.62, y: 0.62 });
+      this.setCharAnimState(this.usagi, 'usagi', 'idle_standing', 'down', { force: true });
 
       this.santaShadow = addShadow(9.9 * TILE, 21.5 * TILE, 36, 13).setVisible(false);
       this.santa = this.add.sprite(9.9 * TILE, 21.5 * TILE, 'santa_idle')
@@ -826,7 +1021,8 @@
           .setOrigin(0.5, 0.96)
           .setScale(scale)
           .setDepth(y);
-        this.playCharIdleAnim(sp, key, 'down');
+        this.charBaseScales.set(sp, { x: scale, y: scale });
+        this.setCharAnimState(sp, key, 'idle_standing', 'down', { force: true });
         return {
           key,
           name,
@@ -834,6 +1030,7 @@
           shadow: sh,
           facing: 'down',
           state: 'IDLE',
+          animState: 'idle_standing',
           path: [],
           target: null,
           waitTimer: 1600 + phaseOffset * 1400,
@@ -1057,10 +1254,10 @@
       this.isSitting = false;
       this.currentSeat = null;
       this.isSleeping = false;
-      this.playCharIdleAnim(this.yana, 'yana', 'down');
+      this.setCharAnimState(this.yana, 'yana', 'idle_standing', 'down', { force: true });
 
       this.usagi.setPosition(6.1 * TILE, 18.3 * TILE);
-      this.usagi.play('usagi_idle');
+      this.setCharAnimState(this.usagi, 'usagi', 'idle_standing', 'down', { force: true });
       this.usagiState = 'follow';
 
       this.npcs.yuno.sprite.setPosition(5.8 * TILE, 17.5 * TILE);
@@ -1068,16 +1265,16 @@
       this.npcs.yuno.sitting = false;
       this.npcs.yuno.path = [];
       this.npcs.yuno.waitTimer = 1400;
-      this.playCharIdleAnim(this.npcs.yuno.sprite, 'yuno', 'left');
+      this.setCharAnimState(this.npcs.yuno.sprite, 'yuno', 'idle_standing', 'left', { force: true });
 
       this.npcs.reze.sprite.setPosition(16.8 * TILE, 4.4 * TILE);
       this.npcs.reze.state = 'IDLE';
       this.npcs.reze.sitting = false;
       this.npcs.reze.path = [];
       this.npcs.reze.waitTimer = 2600;
-      this.playCharIdleAnim(this.npcs.reze.sprite, 'reze', 'up');
+      this.setCharAnimState(this.npcs.reze.sprite, 'reze', 'idle_standing', 'up', { force: true });
 
-      this.npcs.zerotwo.sprite.setPosition(13.88 * TILE, 17.08 * TILE);
+      this.npcs.zerotwo.sprite.setPosition(13.88 * TILE, 16.88 * TILE);
       this.npcs.zerotwo.state = 'SITTING';
       this.npcs.zerotwo.sitting = true;
       this.npcs.zerotwo.seatId = 'armchair_1';
@@ -1086,7 +1283,7 @@
       this.npcs.zerotwo.facing = 'down';
       this.npcs.zerotwo.path = [];
       this.npcs.zerotwo.waitTimer = 5000;
-      this.playCharSitAnim(this.npcs.zerotwo.sprite, 'zerotwo', 'down');
+      this.setCharAnimState(this.npcs.zerotwo.sprite, 'zerotwo', 'idle_sitting', 'down', { force: true });
 
       if (this.npcs.lucy) {
         this.npcs.lucy.sprite.setPosition(15.6 * TILE, 14.35 * TILE);
@@ -1094,15 +1291,10 @@
         this.npcs.lucy.sitting = false;
         this.npcs.lucy.path = [];
         this.npcs.lucy.waitTimer = 4200;
-        this.playCharIdleAnim(this.npcs.lucy.sprite, 'lucy', 'down');
+        this.setCharAnimState(this.npcs.lucy.sprite, 'lucy', 'idle_standing', 'down', { force: true });
       }
 
-      // Restore Santa Klaus cleanly in the living room if the Santa Special Event already finished!
-      const saved = this.loadProgress();
-      if (saved.santaCompleted) {
-        this.santa.setPosition(9.1 * TILE, 14.35 * TILE);
-        this.activateSantaAutonomous();
-      }
+      // Santa Klaus stays hidden until his official event is triggered by the player.
       this.syncGiftBoxState();
 
       cam.fadeIn(500, 18, 12, 18);
@@ -1214,10 +1406,13 @@
 
       const startX = 7.4 * TILE;
       const startY = 18.2 * TILE;
+      this.charAnimTimers.forEach((t) => t?.remove(false));
+      this.charAnimTimers.clear();
+      this.charAnimTweens.clear();
       this.yana.setVisible(true).setAlpha(1).setRotation(0).setPosition(startX, startY);
-      this.playCharIdleAnim(this.yana, 'yana', 'down');
+      this.setCharAnimState(this.yana, 'yana', 'idle_standing', 'down', { force: true });
       this.usagi.setVisible(true).setAlpha(1).setPosition(startX - 56, startY - 10).setFlipX(false);
-      this.usagi.play('usagi_idle');
+      this.setCharAnimState(this.usagi, 'usagi', 'idle_standing', 'down', { force: true });
 
       this.santa.setVisible(false).setAlpha(1).setRotation(0).setFlipX(false).setPosition(9.9 * TILE, 21.5 * TILE);
       this.santaShadow.setVisible(false);
@@ -1337,8 +1532,15 @@
           }
 
           if (m.charKey === 'usagi') {
+            this.clearCharAnimTransition(m.sprite);
+            const uBase = this.getCharBaseScale(m.sprite);
+            m.sprite.setScale(uBase.x, uBase.y);
             if (Math.abs(dx) > 4) m.sprite.setFlipX(dx > 0);
-            m.sprite.play('usagi_hop', true);
+            if (m.sprite.anims?.currentAnim?.key !== 'usagi_hop') {
+              m.sprite.play('usagi_hop', true);
+            }
+            this.usagiAnimState = 'idle_standing';
+            m.sprite.setData?.('animState', 'idle_standing');
           } else if (m.charKey === 'santa') {
             // FIX: Always face movement direction (including santa_walk_sack!) to prevent moonwalking!
             if (m.walkAnim) {
@@ -1381,12 +1583,17 @@
         for (const m of finished) {
           m.sprite.setRotation(0);
           if (m.charKey === 'usagi') {
-            m.sprite.play(m.endAnim || 'usagi_idle', true);
+            const endA = m.endAnim || 'usagi_idle_standing';
+            if (endA === 'usagi_cheer' || endA === 'usagi_idle_sitting' || endA === 'usagi_sit_down') {
+              this.setCharAnimState(m.sprite, 'usagi', 'idle_sitting', m.endFacing || 'down', { force: true });
+            } else {
+              this.setCharAnimState(m.sprite, 'usagi', 'idle_standing', m.endFacing || 'down', { force: true });
+            }
           } else if (m.charKey === 'santa' && m.endAnim) {
             m.sprite.setFlipX(m.endFacing === 'left');
             m.sprite.play(m.endAnim, true);
           } else if (m.endFacing) {
-            this.playCharIdleAnim(m.sprite, m.charKey, m.endFacing);
+            this.setCharAnimState(m.sprite, m.charKey, 'idle_standing', m.endFacing, { force: true });
           }
           m.onComplete?.();
         }
@@ -1724,8 +1931,8 @@
 
     syncShadows() {
       this.yanaShadow
-        .setPosition(this.yana.x, this.yana.y - (this.isSitting ? 4 : 0))
-        .setDepth(this.yana.y - 4)
+        .setPosition(this.yana.x, this.yana.y + (this.isSitting ? 12 : 0))
+        .setDepth(this.isSitting ? this.yana.y - 18 : this.yana.y - 4)
         .setVisible(this.yana.visible);
       if (!this.isSitting) {
         this.yana.setDepth(this.yana.y);
@@ -1738,7 +1945,10 @@
 
       if (this.santa?.visible) {
         const sSit = Boolean(this.santaNpc?.sitting);
-        this.santaShadow.setPosition(this.santa.x, this.santa.y - (sSit ? 4 : 0)).setDepth(this.santa.y - 4).setVisible(true);
+        this.santaShadow
+          .setPosition(this.santa.x, this.santa.y + (sSit ? 12 : 0))
+          .setDepth(sSit ? this.santa.y - 18 : this.santa.y - 4)
+          .setVisible(true);
         if (sSit && this.santaNpc?.seatDepth) {
           this.santa.setDepth(this.santaNpc.seatDepth);
         } else {
@@ -1749,7 +1959,9 @@
       }
 
       Object.values(this.npcs).forEach((n) => {
-        n.shadow.setPosition(n.sprite.x, n.sprite.y - (n.sitting ? 4 : 0)).setDepth(n.sprite.y - 4);
+        n.shadow
+          .setPosition(n.sprite.x, n.sprite.y + (n.sitting ? 12 : 0))
+          .setDepth(n.sitting ? n.sprite.y - 18 : n.sprite.y - 4);
         if (n.sitting && n.seatDepth) {
           n.sprite.setDepth(n.seatDepth);
         } else {
@@ -1761,8 +1973,9 @@
     updatePlayer(dt) {
       const { christmasAudio } = window.XmasApp;
       if (this.dialogueOpen || this.santaEvent?.state === 'CONFIRMATION') {
-        if (this.isSitting) this.playCharSitAnim(this.yana, 'yana', this.facing);
-        else this.playCharIdleAnim(this.yana, 'yana', this.facing);
+        if (this.yanaAnimState !== 'sitting_transition' && this.yanaAnimState !== 'standing_transition') {
+          this.setCharAnimState(this.yana, 'yana', this.isSitting ? 'idle_sitting' : 'idle_standing', this.facing);
+        }
         return;
       }
 
@@ -1782,6 +1995,11 @@
         if (this.isSitting) {
           this.standUpFromSeat();
         }
+        this.clearCharAnimTransition(this.yana);
+        const yBase = this.getCharBaseScale(this.yana);
+        this.yana.setOrigin(0.5, 0.96).setScale(yBase.x, yBase.y);
+        this.yanaAnimState = 'idle_standing';
+        this.yana.setData?.('animState', 'idle_standing');
 
         this.playerState = 'WALKING';
         this.idleTimer = 0;
@@ -1806,12 +2024,14 @@
       } else {
         this.idleTimer += dt;
         this.yana.setRotation(0);
-        if (this.isSitting) {
-          this.playerState = 'SITTING';
-          this.playCharSitAnim(this.yana, 'yana', this.facing);
-        } else {
-          this.playerState = 'IDLE';
-          this.playCharIdleAnim(this.yana, 'yana', this.facing);
+        if (this.yanaAnimState !== 'sitting_transition' && this.yanaAnimState !== 'standing_transition') {
+          if (this.isSitting) {
+            this.playerState = 'SITTING';
+            this.setCharAnimState(this.yana, 'yana', 'idle_sitting', this.facing);
+          } else {
+            this.playerState = 'IDLE';
+            this.setCharAnimState(this.yana, 'yana', 'idle_standing', this.facing);
+          }
         }
       }
     }
@@ -1826,13 +2046,13 @@
       this.occupiedSeats.add(seat.id);
       this.facing = seat.facing || 'down';
       this.yana.setRotation(0);
+      this.setCharAnimState(this.yana, 'yana', 'sitting_transition', this.facing, { force: true });
       this.tweens.add({
         targets: this.yana,
         x: seat.x,
         y: seat.y,
-        duration: 210,
+        duration: 240,
         ease: 'Sine.easeOut',
-        onStart: () => this.playCharSitAnim(this.yana, 'yana', this.facing),
       });
       christmasAudio.playClick();
       this.spawnBubble(seat.x, seat.y - 62, 'fx_heart');
@@ -1849,24 +2069,32 @@
       this.isSitting = false;
       this.currentSeat = null;
       this.playerState = 'IDLE';
+      this.setCharAnimState(this.yana, 'yana', 'standing_transition', this.facing, { force: true });
     }
 
     updateUsagi(dt) {
       const { TILE, MAP_COLS, MAP_ROWS, SPECIAL_GIFT_POS, KEEPSAKE_LETTER_POS } = window.XmasApp;
+      const uBase = this.getCharBaseScale(this.usagi);
       if (this.isSleeping) {
         const bx = 6.5 * TILE;
         const by = 3.7 * TILE;
         const d = Phaser.Math.Distance.Between(this.usagi.x, this.usagi.y, bx, by);
         if (d > 12) {
+          this.clearCharAnimTransition(this.usagi);
+          this.usagi.setScale(uBase.x, uBase.y);
           const a = Math.atan2(by - this.usagi.y, bx - this.usagi.x);
           this.usagi.x += Math.cos(a) * 92 * dt;
           this.usagi.y += Math.sin(a) * 92 * dt;
           this.usagi.setFlipX(Math.cos(a) > 0);
-          this.usagi.play('usagi_hop', true);
+          if (this.usagi.anims?.currentAnim?.key !== 'usagi_hop') this.usagi.play('usagi_hop', true);
         } else {
-          this.usagi.setFlipX(false);
-          this.usagi.play('usagi_sleep', true);
+          this.usagi.setFlipX(false).setScale(uBase.x, uBase.y);
+          if (this.usagi.anims?.currentAnim?.key !== 'usagi_sleep') this.usagi.play('usagi_sleep', true);
         }
+        return;
+      }
+
+      if (this.usagiAnimState === 'sitting_transition' || this.usagiAnimState === 'standing_transition') {
         return;
       }
 
@@ -1877,12 +2105,14 @@
         if (r < 0.28) {
           this.usagiState = 'sleep';
           this.usagiStateTimer = 5 + Math.random() * 4.5;
+          this.clearCharAnimTransition(this.usagi);
+          this.usagi.setFlipX(false).setScale(uBase.x, uBase.y);
           this.usagi.play('usagi_sleep', true);
           return;
         } else if (r < 0.65) {
           this.usagiState = 'cheer';
-          this.usagiStateTimer = 3.2;
-          this.usagi.play('usagi_cheer', true);
+          this.usagiStateTimer = 3.6;
+          this.setCharAnimState(this.usagi, 'usagi', 'sitting_transition', 'down', { force: true });
           this.spawnBubble(this.usagi.x, this.usagi.y - 42, 'fx_note');
           return;
         } else {
@@ -1898,8 +2128,18 @@
       if (this.usagiState === 'sleep' || this.usagiState === 'cheer') {
         const distY = Phaser.Math.Distance.Between(this.usagi.x, this.usagi.y, this.yana.x, this.yana.y);
         if (distY > 98 || this.usagiStateTimer <= 0) {
+          const wasSeated = this.usagiState === 'cheer';
           this.usagiState = 'follow';
+          if (wasSeated) {
+            this.setCharAnimState(this.usagi, 'usagi', 'standing_transition', 'down', { force: true });
+            return;
+          }
         } else {
+          // Gentle subtle breathing while seated/sleeping (no texture swap or head warp!)
+          if (this.usagiState === 'cheer' && this.usagiAnimState === 'idle_sitting') {
+            const breathe = Math.sin(this.time.now * 0.0042) * 0.014;
+            this.usagi.setScale(uBase.x * (1 - breathe * 0.5), uBase.y * (1 + breathe));
+          }
           return;
         }
       }
@@ -1953,13 +2193,22 @@
       const stopDist = this.usagiState === 'wander' ? 14 : 18;
 
       if (dist > stopDist) {
+        if (this.usagiAnimState === 'idle_sitting') {
+          this.setCharAnimState(this.usagi, 'usagi', 'standing_transition', 'down', { force: true });
+          return;
+        }
         const spd = dist > 190 ? 132 : Phaser.Math.Clamp(dist * 1.9, 52, 102);
         this.moveWithSlide(this.usagi, (dx / dist) * spd * dt, (dy / dist) * spd * dt, 9);
+        this.usagi.setScale(uBase.x, uBase.y);
         if (Math.abs(dx) > 6) this.usagi.setFlipX(dx > 0);
-        this.usagi.play('usagi_hop', true);
+        if (this.usagi.anims?.currentAnim?.key !== 'usagi_hop') {
+          this.usagi.play('usagi_hop', true);
+        }
       } else {
         if (this.usagiState === 'wander' && this.usagiStateTimer <= 0) this.usagiState = 'follow';
-        this.usagi.play('usagi_idle', true);
+        this.setCharAnimState(this.usagi, 'usagi', 'idle_standing', 'down');
+        const breathe = Math.sin(this.time.now * 0.004) * 0.012;
+        this.usagi.setScale(uBase.x * (1 - breathe * 0.5), uBase.y * (1 + breathe));
       }
     }
 
@@ -1976,6 +2225,11 @@
         }
 
         if (npc.state === 'WALKING' && npc.path.length > 0) {
+          this.clearCharAnimTransition(npc.sprite);
+          const nBase = this.getCharBaseScale(npc.sprite);
+          npc.sprite.setOrigin(0.5, 0.96).setScale(nBase.x, nBase.y);
+          npc.animState = 'idle_standing';
+          npc.sprite.setData?.('animState', 'idle_standing');
           const wp = npc.path[0];
           const dx = wp.x - npc.sprite.x;
           const dy = wp.y - npc.sprite.y;
@@ -2022,22 +2276,21 @@
                 npc.seatDepth = act.seatDepth ?? (act.y + 2);
                 this.occupiedSeats.add(act.seatId);
                 npc.state = 'SITTING';
+                this.setCharAnimState(npc.sprite, npc.key, 'sitting_transition', npc.facing, { force: true });
                 this.tweens.add({
                   targets: npc.sprite,
                   x: act.x,
                   y: act.y,
                   duration: 280,
                   ease: 'Sine.easeOut',
-                  onStart: () => this.playCharSitAnim(npc.sprite, npc.key, npc.facing),
                   onComplete: () => {
                     npc.sprite.setDepth(npc.seatDepth);
-                    this.playCharSitAnim(npc.sprite, npc.key, npc.facing);
                   },
                 });
               } else {
                 npc.sitting = false;
                 npc.state = 'IDLE';
-                this.playCharIdleAnim(npc.sprite, npc.key, npc.facing);
+                this.setCharAnimState(npc.sprite, npc.key, 'idle_standing', npc.facing, { force: true });
               }
               npc.waitTimer = Phaser.Math.Between(act.duration[0], act.duration[1]);
               npc.idleActionTimer = 2.0 + Math.random() * 2.5;
@@ -2080,6 +2333,7 @@
             npc.sitting = false;
             npc.seatId = null;
             npc.seatDepth = null;
+            this.setCharAnimState(npc.sprite, npc.key, 'standing_transition', npc.facing, { force: true });
           }
           const acts = NPC_ACTIVITIES[npc.key];
           const candidates = acts.filter((a, i) => i !== npc.activityIdx && (!a.seatId || !this.occupiedSeats.has(a.seatId)));
@@ -2157,6 +2411,11 @@
       }
 
       if (npc.state === 'WALKING' && npc.path.length > 0) {
+        this.clearCharAnimTransition(this.santa);
+        const sBase = this.getCharBaseScale(this.santa);
+        this.santa.setOrigin(0.5, 0.96).setScale(sBase.x, sBase.y);
+        npc.animState = 'idle_standing';
+        this.santa.setData?.('animState', 'idle_standing');
         const wp = npc.path[0];
         const dx = wp.x - this.santa.x;
         const dy = wp.y - this.santa.y;
@@ -2211,18 +2470,15 @@
               npc.seatDepth = act.seatDepth ?? (act.y + 2);
               this.occupiedSeats.add(act.seatId);
               npc.state = 'SITTING';
+              this.setCharAnimState(this.santa, 'santa', 'sitting_transition', npc.facing, { force: true });
               this.tweens.add({
                 targets: this.santa,
                 x: act.x,
                 y: act.y,
                 duration: 290,
                 ease: 'Sine.easeOut',
-                onStart: () => {
-                  this.playCharSitAnim(this.santa, 'santa', npc.facing);
-                },
                 onComplete: () => {
                   this.santa.setDepth(npc.seatDepth);
-                  this.playCharSitAnim(this.santa, 'santa', npc.facing);
                 },
               });
             } else {
@@ -2279,6 +2535,7 @@
           npc.sitting = false;
           npc.seatId = null;
           npc.seatDepth = null;
+          this.setCharAnimState(this.santa, 'santa', 'standing_transition', npc.facing, { force: true });
         }
         const acts = NPC_ACTIVITIES.santa;
         const candidates = acts.filter((a, i) => i !== npc.activityIdx && (!a.seatId || !this.occupiedSeats.has(a.seatId)));
@@ -2552,8 +2809,8 @@
         if (key === 'usagi') {
           christmasAudio.playUsagiSound();
           this.usagiState = 'cheer';
-          this.usagiStateTimer = 3.0;
-          this.usagi.play('usagi_cheer', true);
+          this.usagiStateTimer = 3.4;
+          this.setCharAnimState(this.usagi, 'usagi', 'sitting_transition', 'down', { force: true });
           this.spawnBubble(this.usagi.x, this.usagi.y - 44, 'fx_heart');
         } else if (key === 'santa') {
           christmasAudio.playChristmasBells(true);

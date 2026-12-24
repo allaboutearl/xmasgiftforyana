@@ -50,20 +50,22 @@
     }
 
     isGiftOpen() {
-      return this.giftOpened || this.state === 'COMPLETED';
+      return (this.state === 'PLAYING' || this.state === 'COMPLETED') && this.giftOpened;
     }
 
     areContentsRevealed() {
-      return this.contentsRevealed || this.state === 'COMPLETED';
+      return (this.state === 'PLAYING' || this.state === 'COMPLETED') && this.contentsRevealed;
     }
 
     openGiftBox() {
+      if (this.state !== 'PLAYING' && this.state !== 'COMPLETED') return;
       if (this.giftOpened) return;
       this.giftOpened = true;
       this.scene.syncGiftBoxState?.();
     }
 
     revealGiftContents() {
+      if (this.state !== 'PLAYING' && this.state !== 'COMPLETED') return;
       this.giftOpened = true;
       this.contentsRevealed = true;
       this.scene.syncGiftBoxState?.();
