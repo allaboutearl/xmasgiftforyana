@@ -217,13 +217,7 @@
       this.schedule(900, () => christmasAudio.playSparkle());
       this.setCaption('The fairy lights shimmer softly as gentle sleigh bells drift through the snow...');
 
-      this.tween({
-        targets: cam,
-        scrollX: 8.6 * TILE - cam.width / 2,
-        scrollY: 17.0 * TILE - cam.height / 2,
-        duration: 2100,
-        ease: 'Sine.easeInOut',
-      });
+      this.scene.panCameraToWorld?.(8.6 * TILE, 17.0 * TILE, 2100, 1.0);
 
       this.scene.moveActorAlongPath(yana, 'yana', 8.0 * TILE, 17.9 * TILE, 92, {
         endFacing: 'down',
@@ -267,13 +261,7 @@
         if (i === 1) usagi.play('usagi_hop');
       });
 
-      this.tween({
-        targets: cam,
-        scrollX: 9.8 * TILE - cam.width / 2,
-        scrollY: 18.8 * TILE - cam.height / 2,
-        duration: 1500,
-        ease: 'Sine.easeInOut',
-      });
+      this.scene.panCameraToWorld?.(9.8 * TILE, 18.8 * TILE, 1500, 1.0);
 
       santa.setVisible(true).setAlpha(0).setRotation(0).setPosition(9.9 * TILE, 21.85 * TILE).setFlipX(false);
       this.scene.santaShadow.setVisible(true);
@@ -323,13 +311,7 @@
         endAnim: 'usagi_cheer',
       });
 
-      this.tween({
-        targets: cam,
-        scrollX: 8.65 * TILE - cam.width / 2,
-        scrollY: 17.55 * TILE - cam.height / 2,
-        duration: 2000,
-        ease: 'Sine.easeInOut',
-      });
+      this.scene.panCameraToWorld?.(8.65 * TILE, 17.55 * TILE, 2000, 1.0);
 
       christmasAudio.setMusicWarmth(1.18);
       christmasAudio.playChime(659.25, 0.14);

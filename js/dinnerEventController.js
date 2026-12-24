@@ -32,6 +32,10 @@
       this.arrivedCalled = false;
       this.endingOpen = false;
       this.callStarted = false;
+      this.cakeSeqStarted = false;
+      this.cakeSeqDone = false;
+      this.usagiCarryingCake = false;
+      this.cakeCarryOffset = { x: -12, y: -22 };
     }
 
     isLocked() {
@@ -75,6 +79,10 @@
       this.arrivedCalled = false;
       this.endingOpen = false;
       this.callStarted = false;
+      this.cakeSeqStarted = false;
+      this.cakeSeqDone = false;
+      this.usagiCarryingCake = false;
+      this.cakeCarryOffset = { x: -12, y: -22 };
       this.scene.syncDinnerIndicator?.(false);
       this.callbacks.onDinnerUnlockBanner?.(false);
       this.callbacks.onDinnerEndingOpen?.(false);
@@ -178,6 +186,10 @@
       this.arrivedCalled = false;
       this.endingOpen = false;
       this.callStarted = false;
+      this.cakeSeqStarted = false;
+      this.cakeSeqDone = false;
+      this.usagiCarryingCake = false;
+      this.cakeCarryOffset = { x: -12, y: -22 };
 
       this.scene.syncDinnerIndicator?.(false);
       this.scene.dialogueOpen = false;
@@ -314,15 +326,20 @@
         });
 
         // Position camera cleanly over the cozy pre-dinner gathering (with table glowing behind them!)
-        const gf = DINING_EVENT_LAYOUT.gatheringFocus || { x: DINING_EVENT_LAYOUT.tableCenterX, y: 19.65 * window.XmasApp.TILE };
-        const isShortLandscape = cam.height <= 540 && cam.width > cam.height;
-        const base = this.scene.getBaseZoom?.() || 1.08;
-        const targetZoom = isShortLandscape ? Math.max(base * 0.94, Math.min(base * 1.12, 1.08)) : Math.min(2.0, base * 1.14);
+        const gt = this.scene.getGatheringCameraTarget
+          ? this.scene.getGatheringCameraTarget()
+          : {
+              x: (DINING_EVENT_LAYOUT.gatheringFocus?.x || DINING_EVENT_LAYOUT.tableCenterX),
+              y: (DINING_EVENT_LAYOUT.gatheringFocus?.y || 19.65 * window.XmasApp.TILE) + 12,
+              zoom: Math.min(2.0, (this.scene.getBaseZoom?.() || 1.08) * 1.12),
+              offsetY: 12,
+            };
+        this.scene.setCameraFocusTarget?.('gathering', gt.x, gt.y, gt.zoom, gt.offsetY, 0.9);
         cam.stopFollow();
         cam.zoomEffect?.reset();
         cam.panEffect?.reset();
-        cam.setZoom(targetZoom);
-        cam.centerOn(gf.x, gf.y + (isShortLandscape ? 16 : 6));
+        cam.setZoom(gt.zoom);
+        cam.centerOn(gt.x, gt.y);
       });
 
       // Hold completely black for ~1 full second, then smoothly fade back into the gathering scene!
@@ -398,6 +415,14 @@
         camZoom,
         1400
       );
+      this.scene.setCameraFocusTarget?.(
+        'dinner',
+        DINING_EVENT_LAYOUT.focusX,
+        DINING_EVENT_LAYOUT.focusY,
+        camZoom,
+        0,
+        0.75
+      );
 
       this.revealDiningAtmosphere();
 
@@ -428,16 +453,14 @@
         });
       });
 
-      // Usagi is the ONLY character sitting on the floor, beside his enormous food pile!
+      // Usagi is the ONLY character sitting on the floor, smoothly fetching & presenting the Christmas cake platter!
       const uCfg = DINING_EVENT_LAYOUT.usagi;
       this.releaseCharacterPose('usagi');
-      this.scene.moveActorAlongPath(this.scene.usagi, 'usagi', uCfg.approachX, uCfg.approachY, 126, {
+      this.scene.moveActorAlongPath(this.scene.usagi, 'usagi', uCfg.approachX, uCfg.approachY, 124, {
         endFacing: 'left',
-        endAnim: 'usagi_idle_sitting',
+        endAnim: 'usagi_idle',
         onComplete: () => {
-          this.scene.setCharAnimState?.(this.scene.usagi, 'usagi', 'sitting_transition', 'left', { force: true });
-          this.revealUsagiFoodPile();
-          this.markArrived('usagi');
+          this.presentUsagiCakeSequence();
         },
       });
 
@@ -455,10 +478,12 @@
             }
           }
         });
-        if (!this.sittingDone.has('usagi')) {
+        if (!this.sittingDone.has('usagi') && !this.cakeSeqStarted && !this.cakeSeqDone) {
           this.scene.eventMovers = this.scene.eventMovers.filter((m) => m.sprite !== this.scene.usagi);
-          this.scene.usagi.setPosition(uCfg.x, uCfg.y).setFlipX(false);
+          this.scene.usagi.setPosition(uCfg.x, uCfg.y).setFlipX(false).setRotation(0);
+          this.scene.setCharAnimState?.(this.scene.usagi, 'usagi', 'idle_sitting', 'left', { force: true });
           this.revealUsagiFoodPile();
+          this.cakeSeqDone = true;
           this.markArrived('usagi');
         }
       });
@@ -556,6 +581,181 @@
       }
     }
 
+    // Choreographed Usagi cake fetch -> carry-in -> gradual set-down -> proud presentation gesture
+    presentUsagiCakeSequence() {
+      const { DINING_EVENT_LAYOUT, christmasAudio } = window.XmasApp;
+      if (this.cakeSeqStarted || this.cakeSeqDone || this.state !== 'PLAYING') return;
+      const usagi = this.scene.usagi;
+      if (!usagi || !usagi.active) {
+        this.revealUsagiFoodPile();
+        this.cakeSeqDone = true;
+        this.markArrived('usagi');
+        return;
+      }
+
+      this.cakeSeqStarted = true;
+      this.usagiCarryingCake = false;
+      const uCfg = DINING_EVENT_LAYOUT.usagi;
+      const fp = DINING_EVENT_LAYOUT.foodPile;
+      const fetchX = uCfg.x + 38;
+      const fetchY = uCfg.y;
+      const carryOffX = -12;
+      const carryOffY = -22;
+      this.cakeCarryOffset = { x: carryOffX, y: carryOffY };
+
+      // Ensure no duplicate cake exists before presentation begins
+      if (this.usagiFoodPile && this.usagiFoodPile.active) {
+        this.usagiFoodPile.destroy();
+      }
+      this.usagiFoodPile = null;
+
+      // Step 1: Tiny pause, turn right, and hop east to fetch the Christmas cake platter
+      this.scene.setCharAnimState?.(usagi, 'usagi', 'idle_standing', 'right', { force: true });
+      this.schedule(140, () => {
+        if (!usagi.active) return;
+        usagi.setFlipX(true).setRotation(0);
+        if (this.scene.anims.exists('usagi_hop')) usagi.play('usagi_hop', true);
+
+        this.tween({
+          targets: usagi,
+          x: fetchX,
+          y: fetchY,
+          duration: 420,
+          ease: 'Sine.easeInOut',
+          onUpdate: () => {
+            usagi.setDepth(usagi.y);
+          },
+          onComplete: () => {
+            if (this.state !== 'PLAYING' || !usagi.active) return;
+            // Step 2: Smoothly lift the cake platter up into Usagi's paws
+            usagi.setFlipX(false).setRotation(0);
+            this.scene.setCharAnimState?.(usagi, 'usagi', 'idle_standing', 'left', { force: true });
+
+            const pile = this.scene.add.image(fetchX + 6, fetchY - 2, 'prop_usagi_food_pile')
+              .setOrigin(0.5, 0.85)
+              .setDepth(fetchY + 6)
+              .setScale(0.68)
+              .setAlpha(0);
+            this.usagiFoodPile = pile;
+            this.props.push(pile);
+
+            christmasAudio.playUsagiSound?.();
+            this.scene.spawnBubble(usagi.x, usagi.y - 42, 'fx_excl');
+
+            this.tween({
+              targets: pile,
+              x: fetchX + carryOffX,
+              y: fetchY + carryOffY,
+              scale: 0.88,
+              alpha: 1,
+              duration: 280,
+              ease: 'Sine.easeOut',
+              onComplete: () => {
+                if (this.state !== 'PLAYING' || !usagi.active || !pile.active) return;
+                // Step 3: Carry cake smoothly toward everyone (per-frame sync inside update())
+                this.usagiCarryingCake = true;
+                if (this.scene.anims.exists('usagi_hop')) usagi.play('usagi_hop', true);
+                usagi.setFlipX(false);
+
+                this.tween({
+                  targets: usagi,
+                  x: uCfg.x,
+                  y: uCfg.y,
+                  duration: 660,
+                  ease: 'Sine.easeInOut',
+                  onUpdate: () => {
+                    usagi.setDepth(usagi.y);
+                  },
+                  onComplete: () => {
+                    if (this.state !== 'PLAYING' || !usagi.active || !pile.active) return;
+                    // Step 4: Gently lower and place the cake onto the floor spot (no snap!)
+                    this.usagiCarryingCake = false;
+                    usagi.setRotation(0);
+                    this.scene.setCharAnimState?.(usagi, 'usagi', 'idle_standing', 'left', { force: true });
+                    pile.setDepth(fp.y + 4);
+
+                    this.tween({
+                      targets: usagi,
+                      y: uCfg.y + 3,
+                      rotation: -0.075,
+                      duration: 290,
+                      yoyo: true,
+                      ease: 'Sine.easeInOut',
+                    });
+
+                    this.tween({
+                      targets: pile,
+                      x: fp.x,
+                      y: fp.y,
+                      scaleX: 1.0,
+                      scaleY: 1.0,
+                      alpha: 1,
+                      duration: 580,
+                      ease: 'Quad.easeInOut',
+                      onComplete: () => {
+                        if (this.state !== 'PLAYING' || !pile.active) return;
+                        pile.setDepth(fp.y - 2);
+                        // Subtle soft cushion settle after touching the floor
+                        this.tween({
+                          targets: pile,
+                          scaleX: 1.04,
+                          scaleY: 0.96,
+                          duration: 95,
+                          yoyo: true,
+                          ease: 'Sine.easeInOut',
+                          onComplete: () => {
+                            if (this.state !== 'PLAYING' || !usagi.active) return;
+                            pile.setScale(1.0, 1.0);
+                            // Step 5: Cute proud presentation gesture (strictly after placement completes!)
+                            this.scene.setCharAnimState?.(usagi, 'usagi', 'idle_sitting', 'left', { force: true });
+                            usagi.setFlipX(false).setRotation(0).setPosition(uCfg.x, uCfg.y).setDepth(uCfg.y);
+                            christmasAudio.playSparkle();
+                            this.scene.spawnBubble(fp.x, fp.y - 36, 'fx_sparkle');
+                            this.scene.spawnBubble(fp.x - 20, fp.y - 28, 'fx_sparkle');
+                            this.scene.spawnBubble(fp.x + 18, fp.y - 30, 'fx_sparkle');
+                            this.scene.spawnFloatingHeart?.(usagi.x, usagi.y - 46, {
+                              scale: 1.0,
+                              driftY: 34,
+                              duration: 1500,
+                            });
+
+                            this.tween({
+                              targets: usagi,
+                              y: uCfg.y - 7,
+                              duration: 150,
+                              yoyo: true,
+                              ease: 'Sine.easeOut',
+                              onComplete: () => {
+                                if (!usagi.active) return;
+                                usagi.y = uCfg.y;
+                                this.tween({
+                                  targets: usagi,
+                                  rotation: 0.08,
+                                  duration: 110,
+                                  yoyo: true,
+                                  repeat: 1,
+                                  ease: 'Sine.easeInOut',
+                                  onComplete: () => {
+                                    if (usagi.active) usagi.setRotation(0);
+                                    this.cakeSeqDone = true;
+                                    this.markArrived('usagi');
+                                  },
+                                });
+                              },
+                            });
+                          },
+                        });
+                      },
+                    });
+                  },
+                });
+              },
+            });
+          },
+        });
+      });
+    }
+
     revealUsagiFoodPile() {
       const { DINING_EVENT_LAYOUT, christmasAudio } = window.XmasApp;
       if (this.usagiFoodPile) return;
@@ -563,21 +763,20 @@
       this.usagiFoodPile = this.scene.add.image(fp.x, fp.y, 'prop_usagi_food_pile')
         .setOrigin(0.5, 0.85)
         .setDepth(fp.y - 2)
-        .setScale(0.2)
+        .setScale(1.0)
         .setAlpha(0);
       this.props.push(this.usagiFoodPile);
       this.tween({
         targets: this.usagiFoodPile,
-        scale: 1.0,
         alpha: 1,
-        duration: 520,
-        ease: 'Back.easeOut',
+        duration: 420,
+        ease: 'Sine.easeOut',
       });
       christmasAudio.playSparkle();
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 4; i++) {
         this.scene.spawnBubble(
-          fp.x + (Math.random() - 0.5) * 64,
-          fp.y - 22 - Math.random() * 26,
+          fp.x + (Math.random() - 0.5) * 56,
+          fp.y - 22 - Math.random() * 24,
           'fx_sparkle'
         );
       }
@@ -1053,6 +1252,16 @@
     update(dt, timeSec) {
       const { TILE } = window.XmasApp;
       if (this.state !== 'PLAYING') return;
+
+      // Lock cake platter smoothly to Usagi's paws while carrying, with a cheerful waddle-bob
+      if (this.usagiCarryingCake && this.usagiFoodPile?.active && this.scene.usagi?.active) {
+        const u = this.scene.usagi;
+        const bob = Math.sin(timeSec * 14) * 2.2;
+        this.usagiFoodPile.x = u.x + this.cakeCarryOffset.x;
+        this.usagiFoodPile.y = u.y + this.cakeCarryOffset.y + bob;
+        this.usagiFoodPile.setDepth(u.y + 6);
+      }
+
       for (const f of this.dinnerSnow) {
         if (!f.sprite?.active) continue;
         f.sprite.y += f.speed * dt;
@@ -1081,6 +1290,9 @@
       this.tableExtraOverlay = null;
       this.usagiFoodPile = null;
       this.dinnerSnow = [];
+      this.usagiCarryingCake = false;
+      this.cakeSeqStarted = false;
+      this.cakeSeqDone = false;
     }
 
     destroy() {

@@ -59,7 +59,7 @@
       onEnterHouse: () => {
         christmasAudio.unlock();
         christmasAudio.playClick();
-        sceneRef?.skipCinematic();
+        sceneRef?.startFromIntroDining();
       },
       onInteract: () => {
         sceneRef?.triggerInteract();
@@ -127,11 +127,19 @@
         christmasAudio.playClick();
         sceneRef?.finishDinnerEvent();
       },
-      onViewportChange: () => {
-        if (window.XmasApp.game?.scale) {
-          window.XmasApp.game.scale.refresh();
+      onViewportChange: (nextW, nextH) => {
+        const vv = window.visualViewport;
+        const w = Math.max(1, Math.round(nextW || (vv && vv.width) || window.innerWidth || 960));
+        const h = Math.max(1, Math.round(nextH || (vv && vv.height) || window.innerHeight || 540));
+        const game = window.XmasApp.game;
+        if (game?.scale) {
+          if (Math.round(game.scale.width) !== w || Math.round(game.scale.height) !== h) {
+            game.scale.resize(w, h);
+          } else {
+            game.scale.refresh();
+          }
         }
-        sceneRef?.handleResize();
+        sceneRef?.handleResize(true);
       },
     });
 
@@ -179,8 +187,9 @@
     const scene = new HouseScene(callbacks);
     sceneRef = scene;
 
-    const width = window.innerWidth || 960;
-    const height = window.innerHeight || 540;
+    const vv = window.visualViewport;
+    const width = Math.max(1, Math.round((vv && vv.width) || window.innerWidth || 960));
+    const height = Math.max(1, Math.round((vv && vv.height) || window.innerHeight || 540));
 
     const game = new Phaser.Game({
       type: Phaser.AUTO,

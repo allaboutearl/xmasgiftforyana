@@ -13,8 +13,50 @@
       this.timers = [];
       this.tweens = [];
       this.cottageImg = null;
+      this.cottageBg = null;
       this.cottageSnow = [];
       this.cottageLayer = null;
+      this.camFocusWorld = null;
+      this.dinnerSeated = false;
+    }
+
+    setCameraFocus(worldX, worldY, duration = 1200) {
+      this.camFocusWorld = { x: worldX, y: worldY };
+      if (this.scene.panCameraToWorld) {
+        this.scene.panCameraToWorld(worldX, worldY, duration, 1.0);
+      } else {
+        const cam = this.scene.cameras.main;
+        if (duration > 0) cam.pan(worldX, worldY, duration, 'Sine.easeInOut', true);
+        else cam.centerOn(worldX, worldY);
+      }
+    }
+
+    onViewportResize(w, h, smooth = true) {
+      if (!this.active) return;
+      const cam = this.scene.cameras?.main;
+      if (!cam) return;
+      if (this.cottageLayer?.active) {
+        if (this.cottageBg?.active) {
+          this.cottageBg.setPosition(w / 2, h / 2).setSize(w * 2.2, h * 2.2);
+        }
+        if (this.cottageImg?.active) {
+          const coverScale = Math.max(w / 640, h / 420) * 1.08;
+          this.cottageImg.setPosition(w / 2, h / 2).setScale(coverScale);
+        }
+      }
+      if (this.camFocusWorld && this.stage >= 1) {
+        const base = this.scene.getBaseZoom?.() || 1.0;
+        const targetZoom = this.stage >= 5 && this.dinnerSeated
+          ? Math.min(2.15, Math.max(base * 0.75, base * (this.scene.dinnerEvent?.getDinnerCameraZoom?.() || 0.92)))
+          : base;
+        if (smooth) {
+          cam.pan(this.camFocusWorld.x, this.camFocusWorld.y, 260, 'Sine.easeInOut', true);
+          cam.zoomTo(targetZoom, 260, 'Sine.easeInOut', true);
+        } else {
+          cam.setZoom(targetZoom);
+          cam.centerOn(this.camFocusWorld.x, this.camFocusWorld.y);
+        }
+      }
     }
 
     schedule(ms, fn) {
@@ -36,6 +78,11 @@
       this.stop(true);
       this.active = true;
       this.stage = 0;
+      this.dinnerSeated = false;
+      this.scene.occupiedSeats?.clear?.();
+      this.scene.isSitting = false;
+      this.scene.currentSeat = null;
+      this.scene.isStandingFromIntro = false;
 
       const { yana, usagi, npcs } = this.scene;
       yana.setVisible(false);
@@ -71,10 +118,11 @@
       this.schedule(3200, () => christmasAudio.playDistantBell());
 
       this.cottageLayer = this.scene.add.container(0, 0).setDepth(9000).setScrollFactor(0);
-      const bg = this.scene.add.rectangle(cam.width / 2, cam.height / 2, cam.width * 2, cam.height * 2, 0x0b1224);
+      const bg = this.scene.add.rectangle(cam.width / 2, cam.height / 2, cam.width * 2.2, cam.height * 2.2, 0x0b1224);
       const img = this.scene.add.image(cam.width / 2, cam.height / 2, 'cinematic_cottage');
       const coverScale = Math.max(cam.width / 640, cam.height / 420) * 1.08;
       img.setScale(coverScale);
+      this.cottageBg = bg;
       this.cottageImg = img;
       this.cottageLayer.add([bg, img]);
 
@@ -126,13 +174,7 @@
 
       cam.stopFollow();
       cam.centerOn(13.5 * TILE, 15.2 * TILE);
-      this.tween({
-        targets: cam,
-        scrollX: 9.5 * TILE - cam.width / 2,
-        scrollY: 14.5 * TILE - cam.height / 2,
-        duration: 4600,
-        ease: 'Sine.easeInOut',
-      });
+      this.setCameraFocus(9.5 * TILE, 14.5 * TILE, 4600);
 
       const { npcs } = this.scene;
       this.scene.moveActorAlongPath(npcs.yuno.sprite, 'yuno', 5.65 * TILE, 14.0 * TILE, 64, {
@@ -172,13 +214,7 @@
       const cam = this.scene.cameras.main;
       const { usagi } = this.scene;
 
-      this.tween({
-        targets: cam,
-        scrollX: 4.5 * TILE - cam.width / 2,
-        scrollY: 14.8 * TILE - cam.height / 2,
-        duration: 900,
-        ease: 'Sine.easeOut',
-      });
+      this.setCameraFocus(4.5 * TILE, 14.8 * TILE, 900);
 
       usagi.play('usagi_hop');
       const path = [
@@ -222,13 +258,7 @@
       yana.setPosition(10.0 * TILE, 21.8 * TILE).setVisible(true).setAlpha(0);
       this.scene.playCharWalkAnim(yana, 'yana', 'up');
 
-      this.tween({
-        targets: cam,
-        scrollX: 10.0 * TILE - cam.width / 2,
-        scrollY: 18.8 * TILE - cam.height / 2,
-        duration: 1200,
-        ease: 'Sine.easeInOut',
-      });
+      this.setCameraFocus(10.0 * TILE, 18.8 * TILE, 1200);
 
       this.tween({
         targets: yana,
@@ -268,13 +298,7 @@
       const cam = this.scene.cameras.main;
       const { yana, usagi, npcs } = this.scene;
 
-      this.tween({
-        targets: cam,
-        scrollX: 6.8 * TILE - cam.width / 2,
-        scrollY: 15.6 * TILE - cam.height / 2,
-        duration: 1400,
-        ease: 'Sine.easeInOut',
-      });
+      this.setCameraFocus(6.8 * TILE, 15.6 * TILE, 1400);
 
       const gather = [
         { sp: yana, key: 'yana', x: 6.3 * TILE, y: 17.6 * TILE, f: 'left' },
@@ -307,37 +331,71 @@
     }
 
     playScene6Dinner() {
-      const { TILE, christmasAudio } = window.XmasApp;
+      const { TILE, DINING_EVENT_LAYOUT, christmasAudio } = window.XmasApp;
       this.stage = 5;
       this.setCaption(5);
       const cam = this.scene.cameras.main;
       const { yana, usagi, npcs } = this.scene;
+      const seats = DINING_EVENT_LAYOUT.seats;
+      const uCfg = DINING_EVENT_LAYOUT.usagi;
       christmasAudio.playDistantBell();
       christmasAudio.setMusicWarmth(1.0);
 
       this.scene.cameras.main.fade(380, 18, 12, 18, false, (_cam, progress) => {
         if (progress === 1) {
-          yana.setPosition(26.8 * TILE, 14.35 * TILE);
-          this.scene.playCharIdleAnim(yana, 'yana', 'down');
+          this.scene.occupiedSeats.clear();
 
-          npcs.yuno.sprite.setPosition(24.7 * TILE, 14.35 * TILE);
-          this.scene.playCharIdleAnim(npcs.yuno.sprite, 'yuno', 'down');
+          // Seat Yana naturally at her exact dining chair (chair_2, facing down toward the table)
+          const yanaSeat = seats.yana;
+          this.scene.occupiedSeats.add(yanaSeat.seatId);
+          this.scene.isSitting = true;
+          this.scene.currentSeat = { id: yanaSeat.seatId, ...yanaSeat };
+          this.scene.facing = yanaSeat.facing || 'down';
+          this.scene.playerState = 'SITTING';
+          yana.setVisible(true).setAlpha(1).setRotation(0).setPosition(yanaSeat.x, yanaSeat.y).setDepth(yanaSeat.depth);
+          this.scene.setCharAnimState?.(yana, 'yana', 'idle_sitting', yanaSeat.facing || 'down', { force: true });
 
-          npcs.zerotwo.sprite.setPosition(28.9 * TILE, 14.35 * TILE);
-          this.scene.playCharIdleAnim(npcs.zerotwo.sprite, 'zerotwo', 'down');
+          // Seat every companion cleanly at their exact dining chair (leaving chair_3 open for Santa later)
+          const seatNpc = (npc, charKey, seatCfg) => {
+            if (!npc || !npc.sprite || !seatCfg) return;
+            this.scene.occupiedSeats.add(seatCfg.seatId);
+            npc.path = [];
+            npc.target = null;
+            npc.state = 'SITTING';
+            npc.sitting = true;
+            npc.seatId = seatCfg.seatId;
+            npc.seatDepth = seatCfg.depth;
+            npc.facing = seatCfg.facing || 'down';
+            npc.waitTimer = 18000 + Math.random() * 6000;
+            npc.sprite.setVisible(true).setAlpha(1).setRotation(0).setPosition(seatCfg.x, seatCfg.y).setDepth(seatCfg.depth);
+            this.scene.setCharAnimState?.(npc.sprite, charKey, 'idle_sitting', seatCfg.facing || 'down', { force: true });
+          };
 
-          npcs.reze.sprite.setPosition(24.9 * TILE, 18.65 * TILE);
-          this.scene.playCharIdleAnim(npcs.reze.sprite, 'reze', 'up');
+          seatNpc(npcs.reze, 'reze', seats.reze);
+          seatNpc(npcs.zerotwo, 'zerotwo', seats.zerotwo);
+          seatNpc(npcs.lucy, 'lucy', seats.lucy);
+          seatNpc(npcs.yuno, 'yuno', seats.yuno);
 
-          if (npcs.lucy) {
-            npcs.lucy.sprite.setPosition(27.0 * TILE, 18.65 * TILE);
-            this.scene.playCharIdleAnim(npcs.lucy.sprite, 'lucy', 'up');
-          }
+          // Usagi sits peacefully beside the dining table
+          this.scene.usagiState = 'cheer';
+          this.scene.usagiStateTimer = 18;
+          usagi.setVisible(true).setAlpha(1).setRotation(0).setPosition(uCfg.x, uCfg.y).setDepth(uCfg.y);
+          this.scene.setCharAnimState?.(usagi, 'usagi', 'idle_sitting', uCfg.facing || 'left', { force: true });
 
-          usagi.setPosition(28.9 * TILE, 18.65 * TILE);
-          usagi.play('usagi_cheer');
+          this.dinnerSeated = true;
 
-          cam.centerOn(26.8 * TILE, 16.2 * TILE);
+          const base = this.scene.getBaseZoom?.() || 1.08;
+          const mult = this.scene.dinnerEvent?.getDinnerCameraZoom?.() || 0.92;
+          const targetZoom = Math.min(2.15, Math.max(base * 0.75, base * mult));
+          const fx = DINING_EVENT_LAYOUT.focusX || 26.8 * TILE;
+          const fy = DINING_EVENT_LAYOUT.focusY || 16.45 * TILE;
+          this.camFocusWorld = { x: fx, y: fy };
+          this.scene.setCameraFocusTarget?.('cinematic', fx, fy, mult, 0, 0.75);
+          cam.stopFollow();
+          cam.zoomEffect?.reset();
+          cam.panEffect?.reset();
+          cam.setZoom(targetZoom);
+          cam.centerOn(fx, fy);
           cam.fadeIn(450, 18, 12, 18);
 
           [0, 700, 1400, 2100, 2800].forEach((ms, i) => {
@@ -384,12 +442,14 @@
         this.cottageLayer = null;
         this.cottageSnow = [];
         this.cottageImg = null;
+        this.cottageBg = null;
       }
     }
 
     stop(skipCallback = false) {
       const { christmasAudio } = window.XmasApp;
       this.active = false;
+      if (!skipCallback) this.dinnerSeated = false;
       this.timers.forEach((t) => t.remove(false));
       this.timers = [];
       this.tweens.forEach((tw) => tw.stop());

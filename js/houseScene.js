@@ -72,6 +72,7 @@
       this.playerState = 'IDLE';
       this.isSitting = false;
       this.currentSeat = null;
+      this.isStandingFromIntro = false;
       this.isSleeping = false;
       this.lastRoom = '';
       this.facing = 'down';
@@ -1135,6 +1136,14 @@
       this.baseZoom = this.getBaseZoom();
       this.isCloseUp = false;
       this.zoomLockedByEvent = false;
+      this.cameraFocus = {
+        mode: 'follow',
+        x: this.yana.x,
+        y: this.yana.y - 26,
+        zoomMult: 1.0,
+        offsetY: 26,
+        minMult: 1.0,
+      };
       cam.setZoom(this.baseZoom);
       cam.setFollowOffset(0, 26);
       cam.centerOn(this.yana.x, this.yana.y - 26);
@@ -1173,7 +1182,7 @@
     }
 
     zoomInCharacter() {
-      if (this.waitingForStart || this.cinematic?.active || this.santaEvent?.isPlaying() || this.dinnerEvent?.isPlaying()) return;
+      if (this.waitingForStart || this.isStandingFromIntro || this.cinematic?.active || this.santaEvent?.isPlaying() || this.dinnerEvent?.isPlaying()) return;
       if (this.isCloseUp) return;
       const cam = this.cameras.main;
       this.isCloseUp = true;
@@ -1185,7 +1194,7 @@
     }
 
     zoomOutCharacter() {
-      if (this.waitingForStart || this.cinematic?.active || this.santaEvent?.isPlaying() || this.dinnerEvent?.isPlaying()) return;
+      if (this.waitingForStart || this.isStandingFromIntro || this.cinematic?.active || this.santaEvent?.isPlaying() || this.dinnerEvent?.isPlaying()) return;
       if (!this.isCloseUp) return;
       const cam = this.cameras.main;
       this.isCloseUp = false;
@@ -1196,11 +1205,43 @@
       this.callbacks.onZoomChange?.(false);
     }
 
+    setCameraFocusTarget(mode, x, y, zoomMult = 1.0, offsetY = 0, minMult = 1.0) {
+      this.cameraFocus = {
+        mode: mode || 'follow',
+        x: Number.isFinite(x) ? x : (this.yana?.x || 0),
+        y: Number.isFinite(y) ? y : (this.yana?.y || 0),
+        zoomMult: Number.isFinite(zoomMult) ? zoomMult : 1.0,
+        offsetY: Number.isFinite(offsetY) ? offsetY : 0,
+        minMult: Number.isFinite(minMult) ? minMult : 1.0,
+      };
+    }
+
+    getGatheringCameraTarget() {
+      const { DINING_EVENT_LAYOUT, TILE } = window.XmasApp;
+      const cam = this.cameras.main;
+      const w = cam?.width || this.scale.width || 960;
+      const h = cam?.height || this.scale.height || 540;
+      const gf = DINING_EVENT_LAYOUT.gatheringFocus || {
+        x: DINING_EVENT_LAYOUT.tableCenterX,
+        y: 19.65 * TILE,
+      };
+      const isShortLandscape = w > h && h <= 540;
+      const base = this.getBaseZoom();
+      // Keep all 7 gathering characters comfortably framed with room for bottom dialogue box
+      const fitW = (w * 0.86) / 210;
+      const fitH = (h * (isShortLandscape ? 0.62 : 0.56)) / 150;
+      const desired = Math.min(fitW, fitH);
+      const zoom = Math.max(base * 0.9, Math.min(isShortLandscape ? 1.24 : 1.65, desired));
+      const offsetY = isShortLandscape ? 14 : 12;
+      return { x: gf.x, y: gf.y + offsetY, zoom, offsetY };
+    }
+
     resetCameraZoomImmediate() {
       const cam = this.cameras.main;
       this.baseZoom = this.getBaseZoom();
       this.isCloseUp = false;
       this.zoomLockedByEvent = false;
+      this.setCameraFocusTarget('follow', this.yana?.x || 0, (this.yana?.y || 0) - 26, 1.0, 26, 1.0);
       if (cam) {
         cam.zoomEffect?.reset();
         cam.panEffect?.reset();
@@ -1210,6 +1251,27 @@
       this.callbacks.onZoomChange?.(false);
     }
 
+    panCameraToWorld(x, y, duration = 1200, zoomMultiplier = 1.0) {
+      const cam = this.cameras.main;
+      if (!cam) return;
+      this.zoomLockedByEvent = true;
+      this.isCloseUp = false;
+      this.callbacks.onZoomChange?.(false);
+      this.baseZoom = this.getBaseZoom();
+      this.setCameraFocusTarget('cinematic', x, y, zoomMultiplier, 0, 0.85);
+      cam.stopFollow();
+      const targetZoom = Math.min(2.15, Math.max(this.baseZoom * 0.85, this.baseZoom * zoomMultiplier));
+      if (duration > 0) {
+        cam.pan(x, y, duration, 'Sine.easeInOut', true);
+        cam.zoomTo(targetZoom, duration, 'Sine.easeInOut', true);
+      } else {
+        cam.zoomEffect?.reset();
+        cam.panEffect?.reset();
+        cam.setZoom(targetZoom);
+        cam.centerOn(x, y);
+      }
+    }
+
     focusCameraCinematic(x, y, zoomMultiplier = 1.56, duration = 1200) {
       const cam = this.cameras.main;
       if (!cam) return;
@@ -1217,10 +1279,18 @@
       this.isCloseUp = false;
       this.callbacks.onZoomChange?.(false);
       this.baseZoom = this.getBaseZoom();
+      this.setCameraFocusTarget('cinematic', x, y, zoomMultiplier, 0, 1.12);
       cam.stopFollow();
       const targetZoom = Math.min(2.15, Math.max(this.baseZoom * 1.12, this.baseZoom * zoomMultiplier));
-      cam.pan(x, y, duration, 'Sine.easeInOut', true);
-      cam.zoomTo(targetZoom, duration, 'Sine.easeInOut', true);
+      if (duration > 0) {
+        cam.pan(x, y, duration, 'Sine.easeInOut', true);
+        cam.zoomTo(targetZoom, duration, 'Sine.easeInOut', true);
+      } else {
+        cam.zoomEffect?.reset();
+        cam.panEffect?.reset();
+        cam.setZoom(targetZoom);
+        cam.centerOn(x, y);
+      }
     }
 
     returnCameraFromCinematic(duration = 1100) {
@@ -1230,6 +1300,7 @@
       this.isCloseUp = false;
       this.callbacks.onZoomChange?.(false);
       this.baseZoom = this.getBaseZoom();
+      this.setCameraFocusTarget('follow', this.yana.x, this.yana.y - 26, 1.0, 26, 1.0);
       cam.pan(this.yana.x, this.yana.y - 26, duration, 'Sine.easeInOut', true);
       cam.zoomTo(this.baseZoom, duration, 'Sine.easeInOut', true);
       this.time.delayedCall(duration, () => {
@@ -1240,8 +1311,107 @@
       });
     }
 
-    handleResize() {
-      this.updateCameraZoom(0);
+    handleResize(arg) {
+      const cam = this.cameras?.main;
+      if (!cam) return;
+      const smooth = arg !== false;
+      const dur = smooth ? 260 : 0;
+      const w = cam.width || this.scale.width || 960;
+      const h = cam.height || this.scale.height || 540;
+      const { WORLD_W, WORLD_H, DINING_EVENT_LAYOUT } = window.XmasApp;
+
+      cam.setBounds(0, 0, WORLD_W, WORLD_H);
+      this.baseZoom = this.getBaseZoom();
+
+      // Keep Start Screen cottage backdrop scaled & centered cleanly on orientation change
+      if (this.waitingForStart && this.startLayer?.active) {
+        if (this.startBg?.active) {
+          this.startBg.setPosition(w / 2, h / 2).setSize(w * 2.5, h * 2.5);
+        }
+        if (this.startImg?.active) {
+          const coverScale = Math.max(w / 640, h / 420) * 1.08;
+          this.startImg.setPosition(w / 2, h / 2).setScale(coverScale);
+        }
+      }
+
+      // Opening Cinematic: smoothly reframe active stage without restarting timeline
+      if (this.cinematic?.active) {
+        this.cinematic.onViewportResize?.(w, h, smooth);
+        return;
+      }
+
+      const focus = this.cameraFocus || { mode: 'follow', x: this.yana?.x || 0, y: (this.yana?.y || 0) - 26, zoomMult: 1, offsetY: 26, minMult: 1 };
+
+      // Pre-dinner standing gathering scene: keep all 7 standing characters framed
+      if (focus.mode === 'gathering') {
+        const gt = this.getGatheringCameraTarget();
+        cam.stopFollow();
+        if (dur > 0) {
+          cam.pan(gt.x, gt.y, dur, 'Sine.easeInOut', true);
+          cam.zoomTo(gt.zoom, dur, 'Sine.easeInOut', true);
+        } else {
+          cam.zoomEffect?.reset();
+          cam.panEffect?.reset();
+          cam.setZoom(gt.zoom);
+          cam.centerOn(gt.x, gt.y);
+        }
+        return;
+      }
+
+      // Main dinner table scene: recalculate fit zoom from live viewport dimensions
+      if (focus.mode === 'dinner' && this.dinnerEvent?.isPlaying()) {
+        const mult = this.dinnerEvent.getDinnerCameraZoom();
+        const targetZoom = Math.min(2.15, Math.max(this.baseZoom * 0.75, this.baseZoom * mult));
+        const fx = DINING_EVENT_LAYOUT.focusX;
+        const fy = DINING_EVENT_LAYOUT.focusY;
+        this.cameraFocus.x = fx;
+        this.cameraFocus.y = fy;
+        this.cameraFocus.zoomMult = mult;
+        cam.stopFollow();
+        if (dur > 0) {
+          cam.pan(fx, fy, dur, 'Sine.easeInOut', true);
+          cam.zoomTo(targetZoom, dur, 'Sine.easeInOut', true);
+        } else {
+          cam.zoomEffect?.reset();
+          cam.panEffect?.reset();
+          cam.setZoom(targetZoom);
+          cam.centerOn(fx, fy);
+        }
+        return;
+      }
+
+      // Any locked cinematic focus (Santa event, dinner call, close-up dialogue shot)
+      if (focus.mode === 'cinematic' || this.zoomLockedByEvent) {
+        const minMult = Number.isFinite(focus.minMult) ? focus.minMult : 0.85;
+        const zoomMult = Number.isFinite(focus.zoomMult) ? focus.zoomMult : 1.0;
+        const targetZoom = Math.min(2.15, Math.max(this.baseZoom * minMult, this.baseZoom * zoomMult));
+        cam.stopFollow();
+        if (dur > 0) {
+          cam.pan(focus.x, focus.y, dur, 'Sine.easeInOut', true);
+          cam.zoomTo(targetZoom, dur, 'Sine.easeInOut', true);
+        } else {
+          cam.zoomEffect?.reset();
+          cam.panEffect?.reset();
+          cam.setZoom(targetZoom);
+          cam.centerOn(focus.x, focus.y);
+        }
+        return;
+      }
+
+      // Normal free-roam gameplay: keep Yana centered & smoothly adapt zoom to new aspect ratio
+      const targetZoom = this.isCloseUp ? this.getCloseUpZoom() : this.baseZoom;
+      if (dur > 0) {
+        cam.zoomTo(targetZoom, dur, 'Sine.easeInOut', true);
+      } else {
+        cam.setZoom(targetZoom);
+      }
+      if (this.yana?.active) {
+        cam.setFollowOffset(0, 26);
+        cam.startFollow(this.yana, true, this.isCloseUp ? 0.12 : 0.08, this.isCloseUp ? 0.12 : 0.08);
+        if (!smooth) {
+          cam.centerOn(this.yana.x, this.yana.y - 26);
+        }
+      }
     }
 
     beginPlayableState() {
@@ -1254,6 +1424,7 @@
       this.playerState = 'IDLE';
       this.isSitting = false;
       this.currentSeat = null;
+      this.isStandingFromIntro = false;
       this.isSleeping = false;
       this.setCharAnimState(this.yana, 'yana', 'idle_standing', 'down', { force: true });
 
@@ -1299,6 +1470,7 @@
       this.syncGiftBoxState();
 
       cam.fadeIn(500, 18, 12, 18);
+      this.setCameraFocusTarget('follow', this.yana.x, this.yana.y - 26, 1.0, 26, 1.0);
       cam.startFollow(this.yana, true, 0.08, 0.08);
       this.updateCameraZoom();
       this.callbacks.onGameplayStart?.();
@@ -1315,6 +1487,8 @@
       const img = this.add.image(cam.width / 2, cam.height / 2, 'cinematic_cottage');
       const coverScale = Math.max(cam.width / 640, cam.height / 420) * 1.08;
       img.setScale(coverScale);
+      this.startBg = bg;
+      this.startImg = img;
       this.startLayer.add([bg, img]);
       this.startSnow = [];
       for (let i = 0; i < 42; i++) {
@@ -1345,7 +1519,169 @@
     }
 
     skipCinematic() {
-      if (this.cinematic?.active) this.cinematic.stop(false);
+      if (!this.cinematic?.active) return;
+      if (this.cinematic.dinnerSeated) {
+        this.beginGameplayFromDining();
+        return;
+      }
+      this.cinematic.stop(false);
+    }
+
+    startFromIntroDining() {
+      if (this.cinematic?.active) {
+        if (this.cinematic.dinnerSeated) {
+          this.beginGameplayFromDining();
+        } else {
+          // Wait/seat cleanly in dining room instead of teleporting back to living room
+          this.cinematic.stop(true);
+          this.beginGameplayFromDining(true);
+        }
+        return;
+      }
+    }
+
+    beginGameplayFromDining(ensureSeated = false) {
+      const { DINING_EVENT_LAYOUT, christmasAudio } = window.XmasApp;
+      const cam = this.cameras.main;
+      const seats = DINING_EVENT_LAYOUT.seats;
+      const uCfg = DINING_EVENT_LAYOUT.usagi;
+
+      // Stop intro controller without resetting positions or teleporting to living room!
+      if (this.cinematic?.active) {
+        this.cinematic.stop(true);
+      }
+      if (this.cinematic) this.cinematic.dinnerSeated = false;
+
+      // Ensure Yana & companions remain seated in the dining room at their exact chairs
+      if (ensureSeated || !this.isSitting || !this.currentSeat) {
+        this.occupiedSeats.clear();
+        const yanaSeat = seats.yana;
+        this.occupiedSeats.add(yanaSeat.seatId);
+        this.isSitting = true;
+        this.currentSeat = { id: yanaSeat.seatId, ...yanaSeat };
+        this.facing = yanaSeat.facing || 'down';
+        this.yana.setVisible(true).setAlpha(1).setRotation(0).setPosition(yanaSeat.x, yanaSeat.y).setDepth(yanaSeat.depth);
+        this.setCharAnimState(this.yana, 'yana', 'idle_sitting', this.facing, { force: true });
+
+        ['reze', 'zerotwo', 'lucy', 'yuno'].forEach((k, idx) => {
+          const npc = this.npcs?.[k];
+          const sc = seats[k];
+          if (!npc?.sprite || !sc) return;
+          this.occupiedSeats.add(sc.seatId);
+          npc.path = [];
+          npc.target = null;
+          npc.state = 'SITTING';
+          npc.sitting = true;
+          npc.seatId = sc.seatId;
+          npc.seatDepth = sc.depth;
+          npc.facing = sc.facing || 'down';
+          npc.waitTimer = 18000 + idx * 4500;
+          npc.sprite.setVisible(true).setAlpha(1).setRotation(0).setPosition(sc.x, sc.y).setDepth(sc.depth);
+          this.setCharAnimState(npc.sprite, k, 'idle_sitting', sc.facing || 'down', { force: true });
+        });
+
+        this.usagi.setVisible(true).setAlpha(1).setRotation(0).setPosition(uCfg.x, uCfg.y).setDepth(uCfg.y);
+        this.setCharAnimState(this.usagi, 'usagi', 'idle_sitting', uCfg.facing || 'left', { force: true });
+      } else {
+        // Keep every seated NPC calmly seated for a long comfortable window after Start
+        ['reze', 'zerotwo', 'lucy', 'yuno'].forEach((k, idx) => {
+          const npc = this.npcs?.[k];
+          if (npc?.sitting) {
+            npc.state = 'SITTING';
+            npc.path = [];
+            npc.target = null;
+            npc.waitTimer = Math.max(npc.waitTimer || 0, 18000 + idx * 4500);
+          }
+        });
+      }
+
+      // Keep Usagi calmly seated beside the table while Yana gets up
+      this.usagiState = 'cheer';
+      this.usagiStateTimer = 12;
+
+      // Santa Klaus remains hidden until his official event is triggered by the player
+      this.syncGiftBoxState();
+
+      // Lock player input until Yana finishes naturally standing up from her exact chair!
+      this.joyInput = { x: 0, y: 0 };
+      this.isSleeping = false;
+      this.isStandingFromIntro = true;
+      this.playerState = 'STANDING_UP';
+      this.zoomLockedByEvent = false;
+      this.isCloseUp = false;
+      this.callbacks.onZoomChange?.(false);
+
+      // Hide title card / Start button and smoothly follow Yana right in the dining room
+      this.callbacks.onGameplayStart?.();
+      this.emitRoomLabel();
+
+      const seat = this.currentSeat || { id: seats.yana.seatId, ...seats.yana };
+      const startX = this.yana.x;
+      const startY = this.yana.y;
+      const exitTarget = this.findNearestStandable(seat.exitX || startX, seat.exitY || startY - 38, 11);
+      const yBase = this.getCharBaseScale(this.yana);
+
+      this.baseZoom = this.getBaseZoom();
+      this.setCameraFocusTarget('follow', startX, startY - 26, 1.0, 26, 1.0);
+      cam.setFollowOffset(0, 26);
+      cam.startFollow(this.yana, true, 0.08, 0.08);
+      cam.zoomTo(this.baseZoom, 520, 'Sine.easeInOut', true);
+
+      // Step 1: Brief pause in exact sitting pose so player visibly sees Yana get up from her chair
+      this.time.delayedCall(120, () => {
+        if (!this.isStandingFromIntro || !this.yana?.active) return;
+
+        // Step 2: Slight lean/push-off still at exact chair coordinates
+        this.yana.setRotation(0);
+        this.yanaAnimState = 'standing_transition';
+        this.yana.setData?.('animState', 'standing_transition');
+        this.yana.setOrigin(0.5, 0.96);
+        this.playCharSitAnim(this.yana, 'yana', this.facing || 'down');
+
+        this.tweens.add({
+          targets: this.yana,
+          scaleX: yBase.x * 1.04,
+          scaleY: yBase.y * 0.92,
+          duration: 140,
+          ease: 'Sine.easeIn',
+          onComplete: () => {
+            if (!this.isStandingFromIntro || !this.yana?.active) return;
+
+            // Step 3: Transition to standing frame and rise smoothly behind the chair to standable floor
+            this.playCharIdleAnim(this.yana, 'yana', 'down');
+            this.occupiedSeats.delete(seat.id);
+            this.isSitting = false;
+            this.currentSeat = null;
+            this.facing = 'down';
+            christmasAudio.playClick?.();
+
+            this.tweens.add({
+              targets: this.yana,
+              x: exitTarget.x,
+              y: exitTarget.y,
+              scaleX: yBase.x,
+              scaleY: yBase.y,
+              duration: 420,
+              ease: 'Sine.easeInOut',
+              onUpdate: () => {
+                this.yana.setDepth(this.yana.y);
+              },
+              onComplete: () => {
+                if (!this.yana?.active) return;
+                this.yana.setScale(yBase.x, yBase.y).setRotation(0).setOrigin(0.5, 0.96).setDepth(this.yana.y);
+                this.yanaAnimState = 'idle_standing';
+                this.yana.setData?.('animState', 'idle_standing');
+                this.setCharAnimState(this.yana, 'yana', 'idle_standing', 'down', { force: true });
+                this.isStandingFromIntro = false;
+                this.playerState = 'IDLE';
+                this.idleTimer = 0;
+                this.joyInput = { x: 0, y: 0 };
+                this.emitRoomLabel();
+              },
+            });
+          },
+        });
+      });
     }
 
     replayCinematic() {
@@ -1382,6 +1718,7 @@
       this.dialogueOpen = false;
       this.isSitting = false;
       this.currentSeat = null;
+      this.isStandingFromIntro = false;
       this.isSleeping = false;
       this.playerState = 'IDLE';
       this.facing = 'down';
@@ -1973,6 +2310,9 @@
 
     updatePlayer(dt) {
       const { christmasAudio } = window.XmasApp;
+      if (this.isStandingFromIntro) {
+        return;
+      }
       if (this.dialogueOpen || this.santaEvent?.state === 'CONFIRMATION') {
         if (this.yanaAnimState !== 'sitting_transition' && this.yanaAnimState !== 'standing_transition') {
           this.setCharAnimState(this.yana, 'yana', this.isSitting ? 'idle_sitting' : 'idle_standing', this.facing);
@@ -2767,7 +3107,7 @@
     triggerInteract() {
       const { CHARACTER_DIALOGUES, OBJECT_DIALOGUES, DINNER_AFTER_DIALOGUE, TILE, christmasAudio } = window.XmasApp;
       christmasAudio.unlock();
-      if (this.cinematic?.active || this.isPaused) return;
+      if (this.cinematic?.active || this.isPaused || this.isStandingFromIntro) return;
       if (this.santaEvent?.state === 'PLAYING' || this.santaEvent?.state === 'CONFIRMATION') return;
       if (this.dinnerEvent?.isPlaying()) return;
       if (this.dialogueOpen) {

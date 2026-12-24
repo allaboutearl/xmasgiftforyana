@@ -148,17 +148,31 @@
 
       // Layout mode tracking (auto-adapts seamlessly on rotation / resize)
       this.layoutMode = 'desktop';
-      this.orientTimer = null;
+      this.orientTimers = [];
+      this.lastViewportKey = '';
       this.boundViewportHandler = () => {
         this.updateLayoutMode();
-        if (this.orientTimer) clearTimeout(this.orientTimer);
-        this.orientTimer = setTimeout(() => {
+        this.orientTimers.forEach((id) => clearTimeout(id));
+        this.orientTimers = [];
+        // Emit immediately for snappy response, then re-verify after iOS/Android Safari finishes animating bars
+        const flush = (force = false) => {
+          const { w, h } = this.getViewportSize();
+          const key = `${Math.round(w)}x${Math.round(h)}`;
           this.updateLayoutMode();
-          this.handlers.onViewportChange?.();
-        }, 120);
+          if (force || key !== this.lastViewportKey) {
+            this.lastViewportKey = key;
+            this.handlers.onViewportChange?.(w, h);
+          }
+        };
+        flush(false);
+        this.orientTimers.push(setTimeout(() => flush(false), 70));
+        this.orientTimers.push(setTimeout(() => flush(true), 240));
       };
       window.addEventListener('resize', this.boundViewportHandler, { passive: true });
       window.addEventListener('orientationchange', this.boundViewportHandler, { passive: true });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', this.boundViewportHandler, { passive: true });
+      }
 
       // Persistent narrator bar timer so text clears cleanly after fade-out
       this.narratorClearTimer = null;
@@ -169,9 +183,15 @@
       this.render();
     }
 
+    getViewportSize() {
+      const vv = window.visualViewport;
+      const w = Math.max(1, Math.round((vv && vv.width) || window.innerWidth || document.documentElement.clientWidth || 960));
+      const h = Math.max(1, Math.round((vv && vv.height) || window.innerHeight || document.documentElement.clientHeight || 540));
+      return { w, h };
+    }
+
     updateLayoutMode() {
-      const w = window.innerWidth || document.documentElement.clientWidth || 960;
-      const h = window.innerHeight || document.documentElement.clientHeight || 540;
+      const { w, h } = this.getViewportSize();
       let next = 'desktop';
       if (w > h && h <= 540) next = 'mobile-landscape';
       else if (w < 640) next = 'mobile-portrait';
