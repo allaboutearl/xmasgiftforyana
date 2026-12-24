@@ -25,37 +25,87 @@
     px(ctx, x, y + 2, w, h - 4, color);
   }
 
+  // Measures real opaque vertical bounds so every character's hips & knees sit cleanly
+  // regardless of transparent padding differences across sprite sheets.
+  function measureOpaqueBounds(srcImg, w, h) {
+    try {
+      const probe = document.createElement('canvas');
+      probe.width = w;
+      probe.height = h;
+      const pctx = probe.getContext('2d');
+      pctx.drawImage(srcImg, 0, 0);
+      const data = pctx.getImageData(0, 0, w, h).data;
+      let minY = h;
+      let maxY = -1;
+      for (let y = 0; y < h; y++) {
+        const row = y * w * 4;
+        for (let x = 0; x < w; x++) {
+          if (data[row + x * 4 + 3] > 24) {
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            break;
+          }
+        }
+      }
+      if (maxY > minY) return { minY, maxY, opaqueH: maxY - minY + 1 };
+    } catch {
+      // Fallback to conservative bounds if canvas readback is unavailable
+    }
+    return { minY: Math.round(h * 0.08), maxY: Math.round(h * 0.96), opaqueH: Math.round(h * 0.88) };
+  }
+
   // Creates a genuine chairless bent-knee seated pose from any character's standing sprite.
   // Keeps upper body, arms & head intact and rests hips cleanly onto the EXISTING environmental chair!
-  function createSeatedTexture(scene, sourceKey, targetKey, mode = 'down') {
+  function createSeatedTexture(scene, sourceKey, targetKey, mode = 'down', opts = {}) {
     if (scene.textures.exists(targetKey) || !scene.textures.exists(sourceKey)) return;
     const srcImg = scene.textures.get(sourceKey).getSourceImage();
     if (!srcImg || !srcImg.width || !srcImg.height) return;
     const w = srcImg.width;
     const h = srcImg.height;
+    const bounds = measureOpaqueBounds(srcImg, w, h);
+
+    const hipRatio = opts.hipRatio ?? (mode === 'up' ? 0.66 : 0.65);
+    const kneeRatio = opts.kneeRatio ?? 0.80;
+    const dropRatio = opts.dropRatio ?? (mode === 'up' ? 0.13 : 0.12);
 
     makeCanvas(scene, targetKey, w, h, (ctx) => {
-      const hipY = Math.round(h * 0.68);
-      const kneeY = Math.round(h * 0.80);
-      const footBottomY = Math.round(h * 0.96);
-      const dropY = Math.round(h * 0.14);
+      const hipY = Math.round(bounds.minY + bounds.opaqueH * hipRatio);
+      const kneeY = Math.round(bounds.minY + bounds.opaqueH * kneeRatio);
+      const footBottomY = Math.min(h, bounds.maxY + 1);
+      const dropY = Math.round(bounds.opaqueH * dropRatio);
 
+      // Draw head, shoulders, arms & torso shifted slightly down onto the seat cushion
       ctx.drawImage(srcImg, 0, 0, w, hipY, 0, dropY, w, hipY);
 
       const thighSrcH = Math.max(8, kneeY - hipY);
-      const thighDstH = Math.round(thighSrcH * 0.68);
+      const shinSrcH = Math.max(8, footBottomY - kneeY);
+
       if (mode === 'up') {
-        ctx.drawImage(srcImg, 0, hipY, w, Math.round(h * 0.16), 0, dropY + hipY - 2, w, Math.round(h * 0.10));
+        // Seated from behind: gently flared seated hips/hem resting onto cushion, tucked lower legs
+        const seatH = Math.max(8, Math.round(thighSrcH * 0.82));
+        const tuckH = Math.max(5, Math.round(shinSrcH * 0.42));
+        ctx.drawImage(srcImg, 0, hipY, w, thighSrcH, -2, dropY + hipY - 2, w + 4, seatH);
+        ctx.drawImage(srcImg, 0, kneeY, w, shinSrcH, 2, dropY + hipY + seatH - 4, w - 4, tuckH);
+        // Subtle chair-back contact shadow at waist/seat crease
+        ctx.fillStyle = 'rgba(22, 11, 14, 0.24)';
+        ctx.fillRect(Math.round(w * 0.26), dropY + hipY + seatH - 5, Math.round(w * 0.48), 3);
       } else if (mode === 'side') {
+        const thighDstH = Math.round(thighSrcH * 0.66);
+        const shinDstH = Math.round(shinSrcH * 0.68);
         ctx.drawImage(srcImg, 0, hipY, w, thighSrcH, 5, dropY + hipY - 2, w, thighDstH);
-        ctx.drawImage(srcImg, 0, kneeY, w, footBottomY - kneeY, 8, dropY + hipY + thighDstH - 5, w, Math.round((footBottomY - kneeY) * 0.72));
+        ctx.drawImage(srcImg, 0, kneeY, w, shinSrcH, 8, dropY + hipY + thighDstH - 5, w, shinDstH);
       } else {
+        // Seated facing forward: knees spread slightly, thighs foreshortened, shins tucked downward
+        const thighDstH = Math.max(8, Math.round(thighSrcH * 0.66));
+        const shinDstH = Math.max(8, Math.round(shinSrcH * 0.64));
         ctx.drawImage(srcImg, 0, hipY, w, thighSrcH, -2, dropY + hipY - 3, w + 4, thighDstH);
-        const shinSrcH = Math.max(8, footBottomY - kneeY);
-        const shinDstH = Math.round(shinSrcH * 0.66);
-        ctx.drawImage(srcImg, 0, kneeY, w, shinSrcH, 0, dropY + hipY + thighDstH - 5, w, shinDstH);
-        ctx.fillStyle = 'rgba(26, 14, 18, 0.28)';
-        ctx.fillRect(Math.round(w * 0.30), dropY + hipY + thighDstH - 4, Math.round(w * 0.40), 3);
+        // Soft crease shadow where knees bend downward toward the table edge / floor
+        ctx.fillStyle = 'rgba(26, 14, 18, 0.26)';
+        ctx.fillRect(Math.round(w * 0.28), dropY + hipY + thighDstH - 4, Math.round(w * 0.44), 3);
+        ctx.drawImage(srcImg, 0, kneeY, w, shinSrcH, 1, dropY + hipY + thighDstH - 4, w - 2, shinDstH);
+        // Subtle floor/seat shadow grounding the front lap edge
+        ctx.fillStyle = 'rgba(20, 10, 14, 0.16)';
+        ctx.fillRect(Math.round(w * 0.30), dropY + hipY - 2, Math.round(w * 0.40), 2);
       }
     });
   }
@@ -592,6 +642,16 @@
       drawRoundedRect(ctx, 8, 6, 22, 12, '#ab3d43');
       px(ctx, 7, 16, 24, 15, '#5e3622');
       px(ctx, 9, 18, 20, 11, '#7a4830');
+      px(ctx, 8, 31, 5, 6, '#442618');
+      px(ctx, 25, 31, 5, 6, '#442618');
+    });
+
+    // Separate wooden backrest rail + legs overlay for south chairs so characters sit
+    // ON TOP of the red cushion and cleanly BEHIND the wooden backrest!
+    makeCanvas(scene, 'furn_chair_back_rail', 38, 38, (ctx) => {
+      px(ctx, 7, 16, 24, 15, '#5e3622');
+      px(ctx, 9, 18, 20, 11, '#7a4830');
+      px(ctx, 7, 16, 24, 2, '#91573b');
       px(ctx, 8, 31, 5, 6, '#442618');
       px(ctx, 25, 31, 5, 6, '#442618');
     });

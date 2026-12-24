@@ -59,6 +59,7 @@
       const { christmasAudio } = window.XmasApp;
       if (this.state !== 'LOCKED') return;
       this.state = 'UNLOCKED';
+      this.scene.saveProgress?.({ dinnerUnlocked: true });
       this.scene.syncDinnerIndicator?.(true);
       christmasAudio.playChristmasBells(true);
       this.callbacks.onDinnerStateChange?.('UNLOCKED');
@@ -397,20 +398,37 @@
         this.scene.npcs[key].facing = seatCfg.facing;
       }
 
+      const baseScaleX = sp.scaleX;
+      const baseScaleY = sp.scaleY;
       sp.setRotation(0);
-      this.tween({
-        targets: sp,
-        x: seatCfg.x,
-        y: seatCfg.y,
-        duration: 280,
-        ease: 'Sine.easeOut',
-        onStart: () => this.scene.playCharSitAnim(sp, key, seatCfg.facing),
-        onComplete: () => {
-          sp.setDepth(seatCfg.depth);
-          this.scene.playCharSitAnim(sp, key, seatCfg.facing);
-          this.scene.spawnBubble(seatCfg.x, seatCfg.y - 54, 'fx_heart');
-          this.markArrived(key);
-        },
+      sp.setDepth(seatCfg.depth);
+      this.scene.playCharIdleAnim(sp, key, seatCfg.facing);
+
+      // Brief turn-and-settle pause before smoothly lowering onto the chair cushion
+      this.schedule(90, () => {
+        if (!sp.active) return;
+        this.scene.playCharSitAnim(sp, key, seatCfg.facing);
+        this.tween({
+          targets: sp,
+          x: seatCfg.x,
+          y: seatCfg.y,
+          scaleY: baseScaleY * 0.955,
+          duration: 210,
+          ease: 'Sine.easeOut',
+          onComplete: () => {
+            this.tween({
+              targets: sp,
+              scaleX: baseScaleX,
+              scaleY: baseScaleY,
+              duration: 140,
+              ease: 'Sine.easeOut',
+            });
+            sp.setDepth(seatCfg.depth);
+            this.scene.playCharSitAnim(sp, key, seatCfg.facing);
+            this.scene.spawnBubble(seatCfg.x, seatCfg.y - 54, 'fx_heart');
+            this.markArrived(key);
+          },
+        });
       });
     }
 
@@ -948,6 +966,7 @@
 
       christmasAudio.setMusicWarmth(1.0);
       this.state = 'COMPLETED';
+      this.scene.saveProgress?.({ dinnerUnlocked: true, dinnerCompleted: true });
       this.scene.syncDinnerIndicator?.(false);
       this.callbacks.onDinnerStateChange?.('COMPLETED');
       this.scene.returnCameraFromCinematic?.(1100);

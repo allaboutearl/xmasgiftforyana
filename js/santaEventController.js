@@ -539,6 +539,11 @@
         this.giftOpened = true;
         this.contentsRevealed = true;
         this.state = 'COMPLETED';
+        this.scene.saveProgress?.({
+          santaCompleted: true,
+          letterRevealed: true,
+          dinnerUnlocked: true,
+        });
         this.scene.syncGiftBoxState?.();
 
         christmasAudio.setMusicWarmth(1.0);

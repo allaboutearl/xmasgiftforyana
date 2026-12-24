@@ -802,7 +802,6 @@ canvas {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  animation: portraitFramePop 0.22s ease-out;
 }
 
 /* Four crisp pixel corner ornaments inside the portrait frame */
@@ -839,6 +838,12 @@ canvas {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+  opacity: 1;
+  transition: opacity 0.14s ease-out;
+}
+
+.portrait-img.is-swapping {
+  opacity: 0.45;
 }
 
 .dialogue-body {
@@ -853,17 +858,20 @@ canvas {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  min-height: 1.4rem;
 }
 
 .dialogue-speaker {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  min-height: 1.35rem;
   font-family: 'Fraunces', Georgia, serif;
   font-size: 1.05rem;
   font-weight: 600;
   color: var(--accent-amber);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
 }
 
 .dialogue-hint {
@@ -1251,44 +1259,40 @@ canvas {
   background: radial-gradient(circle, rgba(255, 214, 122, 0.52) 0%, rgba(255, 180, 90, 0.2) 42%, rgba(255, 180, 90, 0) 72%);
 }
 
+@keyframes globeFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-globe-fade {
+  animation: globeFadeIn 0.42s ease-out forwards;
+}
+
 .globe-stage {
   position: relative;
-  width: 264px;
-  height: 264px;
+  width: min(244px, 68vw);
+  aspect-ratio: 188 / 226;
+  max-height: 52dvh;
 }
 
 .globe-img {
   position: relative;
   z-index: 10;
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
   filter: drop-shadow(0 14px 30px rgba(255, 210, 120, 0.35));
 }
 
-.globe-snow-layer {
+.globe-canvas {
   pointer-events: none;
   position: absolute;
   inset: 0;
   z-index: 20;
-  overflow: hidden;
-  border-radius: 999px;
-}
-
-.globe-flake {
-  position: absolute;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-}
-
-.globe-star {
-  pointer-events: none;
-  position: absolute;
-  left: 50%;
-  top: 27%;
-  transform: translateX(-50%);
-  z-index: 30;
-  color: #fff3b0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .globe-title {
@@ -1587,7 +1591,7 @@ canvas {
   .dialogue-text { font-size: 0.96rem; min-height: 3.3rem; }
   .letter-scroll { padding: 2.5rem 2.75rem 2rem; }
   .letter-paragraphs { font-size: 1.18rem; }
-  .globe-stage { width: 288px; height: 288px; }
+  .globe-stage { width: 268px; aspect-ratio: 188 / 226; }
   .dinner-banner-wrap { top: 4.8rem; }
 }
 

@@ -166,20 +166,93 @@
       this.scale.on('resize', this.handleResize, this);
 
       this.syncGiftBoxState();
-      this.syncDinnerIndicator(false);
-      this.callbacks.onSantaEventState?.('AVAILABLE');
-      this.callbacks.onDinnerStateChange?.('LOCKED');
+      this.restoreSavedProgress();
 
       this.showStartScreen();
       this.callbacks.onReady?.();
     }
 
+    loadProgress() {
+      const defaults = {
+        version: 1,
+        santaCompleted: false,
+        letterRevealed: false,
+        dinnerUnlocked: false,
+        dinnerCompleted: false,
+      };
+      try {
+        const raw = window.localStorage.getItem(LETTER_STORAGE_KEY);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return defaults;
+        return {
+          version: 1,
+          santaCompleted: Boolean(parsed.santaCompleted),
+          letterRevealed: Boolean(parsed.letterRevealed),
+          dinnerUnlocked: Boolean(parsed.dinnerUnlocked),
+          dinnerCompleted: Boolean(parsed.dinnerCompleted),
+        };
+      } catch {
+        return defaults;
+      }
+    }
+
+    saveProgress(patch) {
+      const next = { ...this.loadProgress(), ...(patch || {}), version: 1 };
+      try {
+        window.localStorage.setItem(LETTER_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota or private-mode errors safely
+      }
+      return next;
+    }
+
+    restoreSavedProgress() {
+      const p = this.loadProgress();
+      if (p.santaCompleted || p.letterRevealed) {
+        if (this.santaEvent) {
+          this.santaEvent.giftOpened = true;
+          this.santaEvent.contentsRevealed = true;
+          if (p.santaCompleted) {
+            this.santaEvent.state = 'COMPLETED';
+          }
+        }
+        this.syncGiftBoxState();
+        this.callbacks.onSantaEventState?.(p.santaCompleted ? 'COMPLETED' : 'AVAILABLE');
+      } else {
+        this.callbacks.onSantaEventState?.('AVAILABLE');
+      }
+
+      if (p.dinnerCompleted) {
+        if (this.dinnerEvent) this.dinnerEvent.state = 'COMPLETED';
+        this.syncDinnerIndicator(false);
+        this.callbacks.onDinnerStateChange?.('COMPLETED');
+      } else if (p.dinnerUnlocked || p.santaCompleted) {
+        if (this.dinnerEvent) this.dinnerEvent.state = 'UNLOCKED';
+        this.syncDinnerIndicator(true);
+        this.callbacks.onDinnerStateChange?.('UNLOCKED');
+      } else {
+        this.syncDinnerIndicator(false);
+        this.callbacks.onDinnerStateChange?.('LOCKED');
+      }
+    }
+
     createSeatedTextures() {
       const { createSeatedTexture } = window.XmasApp;
-      // FIX: Include 'santa' so Santa Klaus uses chairless seated sprites and NEVER spawns a duplicate chair!
+      // Calibrated per-character seated silhouettes using real opaque sprite bounds.
+      // Santa Klaus uses a chairless generated seated texture so NO duplicate chair appears!
+      const optsByChar = {
+        yana:    { hipRatio: 0.65, kneeRatio: 0.80, dropRatio: 0.12 },
+        yuno:    { hipRatio: 0.64, kneeRatio: 0.79, dropRatio: 0.12 },
+        reze:    { hipRatio: 0.64, kneeRatio: 0.80, dropRatio: 0.12 },
+        zerotwo: { hipRatio: 0.64, kneeRatio: 0.80, dropRatio: 0.12 },
+        lucy:    { hipRatio: 0.65, kneeRatio: 0.81, dropRatio: 0.11 },
+        santa:   { hipRatio: 0.66, kneeRatio: 0.81, dropRatio: 0.11 },
+      };
       ['yana', 'yuno', 'reze', 'zerotwo', 'lucy', 'santa'].forEach((k) => {
-        createSeatedTexture(this, `${k}_front`, `${k}_sit_down`, 'down');
-        createSeatedTexture(this, `${k}_back`, `${k}_sit_up`, 'up');
+        const o = optsByChar[k] || {};
+        createSeatedTexture(this, `${k}_front`, `${k}_sit_down`, 'down', o);
+        createSeatedTexture(this, `${k}_back`, `${k}_sit_up`, 'up', o);
       });
     }
 
@@ -439,9 +512,16 @@
         if (f.texture === 'furn_doormat' || f.texture === 'furn_usagi_bed') {
           sp.setDepth(4);
         } else if (f.seatLayer === 'chair_north') {
-          sp.setDepth(fy + fh - 16);
+          sp.setDepth(fy + fh - 20);
         } else if (f.seatLayer === 'chair_south') {
-          sp.setDepth(fy + fh + 2);
+          // Place seat cushion behind seated characters, and draw wooden backrest rail in front
+          sp.setDepth(fy + fh - 24);
+          if (this.textures.exists('furn_chair_back_rail')) {
+            this.add.image(fx + fw / 2, fy + fh, 'furn_chair_back_rail')
+              .setOrigin(0.5, 1)
+              .setDisplaySize(fw, fh)
+              .setDepth(fy + fh + 10);
+          }
         } else if (f.seatLayer === 'sofa' || f.seatLayer === 'armchair') {
           sp.setDepth(fy + fh - 18);
         } else if (f.texture === 'furn_switch') {
@@ -671,6 +751,7 @@
     }
 
     markLetterUnlocked() {
+      this.saveProgress({ letterRevealed: true });
       this.syncGiftBoxState();
     }
 
@@ -1000,6 +1081,7 @@
       this.npcs.zerotwo.state = 'SITTING';
       this.npcs.zerotwo.sitting = true;
       this.npcs.zerotwo.seatId = 'armchair_1';
+      this.npcs.zerotwo.seatDepth = 17.2 * TILE;
       this.occupiedSeats.add('armchair_1');
       this.npcs.zerotwo.facing = 'down';
       this.npcs.zerotwo.path = [];
@@ -1014,6 +1096,14 @@
         this.npcs.lucy.waitTimer = 4200;
         this.playCharIdleAnim(this.npcs.lucy.sprite, 'lucy', 'down');
       }
+
+      // Restore Santa Klaus cleanly in the living room if the Santa Special Event already finished!
+      const saved = this.loadProgress();
+      if (saved.santaCompleted) {
+        this.santa.setPosition(9.1 * TILE, 14.35 * TILE);
+        this.activateSantaAutonomous();
+      }
+      this.syncGiftBoxState();
 
       cam.fadeIn(500, 18, 12, 18);
       cam.startFollow(this.yana, true, 0.08, 0.08);
@@ -1929,16 +2019,20 @@
               if (act.sitting && act.seatId && !this.occupiedSeats.has(act.seatId)) {
                 npc.sitting = true;
                 npc.seatId = act.seatId;
-                npc.seatDepth = act.y + 4;
+                npc.seatDepth = act.seatDepth ?? (act.y + 2);
                 this.occupiedSeats.add(act.seatId);
                 npc.state = 'SITTING';
                 this.tweens.add({
                   targets: npc.sprite,
                   x: act.x,
                   y: act.y,
-                  duration: 240,
+                  duration: 280,
                   ease: 'Sine.easeOut',
                   onStart: () => this.playCharSitAnim(npc.sprite, npc.key, npc.facing),
+                  onComplete: () => {
+                    npc.sprite.setDepth(npc.seatDepth);
+                    this.playCharSitAnim(npc.sprite, npc.key, npc.facing);
+                  },
                 });
               } else {
                 npc.sitting = false;
@@ -2114,17 +2208,20 @@
             if (act.sitting && act.seatId && !this.occupiedSeats.has(act.seatId)) {
               npc.sitting = true;
               npc.seatId = act.seatId;
-              npc.seatDepth = act.y + 4;
+              npc.seatDepth = act.seatDepth ?? (act.y + 2);
               this.occupiedSeats.add(act.seatId);
               npc.state = 'SITTING';
               this.tweens.add({
                 targets: this.santa,
                 x: act.x,
                 y: act.y,
-                duration: 280,
+                duration: 290,
                 ease: 'Sine.easeOut',
                 onStart: () => {
-                  // FIX: chairless seated sprite!
+                  this.playCharSitAnim(this.santa, 'santa', npc.facing);
+                },
+                onComplete: () => {
+                  this.santa.setDepth(npc.seatDepth);
                   this.playCharSitAnim(this.santa, 'santa', npc.facing);
                 },
               });
@@ -2288,8 +2385,25 @@
       }
 
       if (this.santaEvent?.areContentsRevealed() && this.keepsakeGlow?.visible) {
-        const pulse = 0.24 + 0.14 * Math.sin(t * 2.2);
-        this.keepsakeGlow.setAlpha(pulse);
+        const pulse = 0.24 + 0.16 * Math.sin(t * 2.4);
+        this.keepsakeGlow.setAlpha(pulse).setScale(0.35 + 0.04 * Math.sin(t * 2.4));
+        if (this.keepsakeGlobeSprite?.visible) {
+          this.keepsakeGlobeSprite.setScale(0.145 + 0.004 * Math.sin(t * 2.2));
+        }
+        if (this.keepsakeLetterSprite?.visible) {
+          this.keepsakeLetterSprite.setScale(1.18 + 0.03 * Math.sin(t * 2.6 + 0.8));
+        }
+        this.giftSparkleTimer -= dt;
+        if (this.giftSparkleTimer <= 0 && !this.santaEvent?.isPlaying()) {
+          const { KEEPSAKE_GLOBE_POS, KEEPSAKE_LETTER_POS } = window.XmasApp;
+          const onLetter = Math.random() < 0.5;
+          this.spawnBubble(
+            (onLetter ? KEEPSAKE_LETTER_POS.x : KEEPSAKE_GLOBE_POS.x) + (Math.random() - 0.5) * 18,
+            (onLetter ? KEEPSAKE_LETTER_POS.y : KEEPSAKE_GLOBE_POS.y) - 18,
+            'fx_sparkle'
+          );
+          this.giftSparkleTimer = 2.6 + Math.random() * 1.8;
+        }
       }
 
       if (this.dinnerEvent?.canTrigger() && this.dinnerGlow?.visible) {

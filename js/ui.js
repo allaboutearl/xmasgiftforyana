@@ -125,6 +125,15 @@
       // Snow globe modal state
       this.globeOpen = false;
       this.globeKeepsake = false;
+      this.globeRafId = null;
+      this.globeLastTs = 0;
+
+      // Persistent dialogue DOM references (prevents speaker name flicker & frame jump)
+      this.dlgEls = null;
+      this.lastDlgPortraitSrc = '';
+      this.lastDlgSpeaker = '';
+      this.lastDlgCharKey = '';
+      this.lastDlgInteractive = false;
 
       // Christmas letter modal state
       this.letterOpen = false;
@@ -194,6 +203,7 @@
     onRestartToStart() {
       this.clearLetterTimers();
       this.clearDialogueTimer();
+      this.stopGlobeAnimation();
       if (this.dinnerBannerTimer) {
         clearTimeout(this.dinnerBannerTimer);
         this.dinnerBannerTimer = null;
@@ -351,12 +361,13 @@
       const fullLen = (line.text || '').length;
       if (this.dialogueShown >= fullLen) return;
       this.dialogueTimer = setTimeout(() => {
-        this.dialogueShown += 2;
-        const textEl = this.els.dialogue.querySelector('.dialogue-text');
-        const hintEl = this.els.dialogue.querySelector('.dialogue-hint');
-        if (textEl) textEl.textContent = line.text.slice(0, this.dialogueShown);
-        if (hintEl && this.dialogueShown >= fullLen) {
-          hintEl.innerHTML = `${this.dialogueIndex < this.dialogueLines.length - 1 ? 'Next' : 'Close'}${svgIcon('chevron-right', 14)}`;
+        this.dialogueShown = Math.min(fullLen, this.dialogueShown + 2);
+        if (this.dlgEls) {
+          this.dlgEls.text.textContent = line.text.slice(0, this.dialogueShown);
+          if (this.dialogueShown >= fullLen) {
+            this.dlgEls.hint.innerHTML = `${this.dialogueIndex < this.dialogueLines.length - 1 ? 'Next' : 'Close'}${svgIcon('chevron-right', 14)}`;
+            this.dlgEls.hint.style.visibility = 'visible';
+          }
         }
         this.tickDialogueTypewriter();
       }, 22);
@@ -401,9 +412,202 @@
     }
 
     closeSnowGlobe() {
+      this.stopGlobeAnimation();
       this.globeOpen = false;
       this.renderModals();
       this.renderControls();
+    }
+
+    stopGlobeAnimation() {
+      if (this.globeRafId) {
+        cancelAnimationFrame(this.globeRafId);
+        this.globeRafId = null;
+      }
+      this.globeLastTs = 0;
+    }
+
+    startGlobeAnimation() {
+      this.stopGlobeAnimation();
+      const canvas = document.getElementById('globe-snow-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const prefersReduced =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // Exact internal glass dome geometry measured from assets/props/snow_globe.png (188x226)
+      const DOME_CX = 0.495;
+      const DOME_CY = 0.404;
+      const DOME_RX = 0.418;
+      const DOME_RY = 0.308;
+      const STAR_X = 0.495;
+      const STAR_Y = 0.178;
+
+      const resize = () => {
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(120, Math.round(rect.width || 264));
+        const h = Math.max(144, Math.round(rect.height || 317));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        return { w, h };
+      };
+
+      // Three depth layers of continuous swirling flakes strictly inside the dome ellipse
+      const flakes = Array.from({ length: 54 }, (_, i) => {
+        const layer = i % 3; // 0 = distant dust, 1 = mid, 2 = foreground soft flake
+        return {
+          u: (Math.random() - 0.5) * 1.85,
+          v: Math.random() * 2.0 - 1.0,
+          r: layer === 0 ? 1.15 + Math.random() * 0.7 : layer === 1 ? 1.7 + Math.random() * 1.0 : 2.5 + Math.random() * 1.1,
+          speed: layer === 0 ? 0.16 + Math.random() * 0.08 : layer === 1 ? 0.25 + Math.random() * 0.11 : 0.34 + Math.random() * 0.12,
+          swirlAmp: 0.05 + Math.random() * 0.11,
+          swirlFreq: 0.65 + Math.random() * 0.85,
+          drift: (Math.random() - 0.5) * 0.07,
+          phase: Math.random() * Math.PI * 2,
+          baseAlpha: layer === 0 ? 0.50 : layer === 1 ? 0.72 : 0.90,
+        };
+      });
+
+      const treeLights = [
+        { x: 0.495, y: 0.255, phase: 0.0, col: 'rgba(255, 226, 130, ' },
+        { x: 0.440, y: 0.315, phase: 1.4, col: 'rgba(255, 198, 132, ' },
+        { x: 0.550, y: 0.320, phase: 2.8, col: 'rgba(255, 232, 166, ' },
+        { x: 0.415, y: 0.390, phase: 4.1, col: 'rgba(255, 200, 128, ' },
+        { x: 0.575, y: 0.388, phase: 5.2, col: 'rgba(255, 236, 160, ' },
+      ];
+
+      // Subtle living warmth glints near Klaus (left) and Yana (right) inside the glass
+      const charAuras = [
+        { x: 0.335, y: 0.495, r: 0.12, phase: 0.5 },
+        { x: 0.640, y: 0.505, r: 0.12, phase: 2.2 },
+      ];
+
+      const renderFrame = (ts) => {
+        if (!this.globeOpen || !canvas.isConnected) {
+          this.globeRafId = null;
+          return;
+        }
+        const { w, h } = resize();
+        if (!this.globeLastTs) this.globeLastTs = ts;
+        const dt = Math.min(0.05, Math.max(0.001, (ts - this.globeLastTs) / 1000));
+        this.globeLastTs = ts;
+        const t = ts / 1000;
+
+        ctx.clearRect(0, 0, w, h);
+
+        const cx = w * DOME_CX;
+        const cy = h * DOME_CY;
+        const rx = w * DOME_RX;
+        const ry = h * DOME_RY;
+
+        // Clip EVERY interior particle, light, and shimmer strictly inside the glass dome
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.clip();
+
+        // 1. Subtle synchronized warm glow near Yana & Klaus so the scene feels gently alive
+        const auraPulse = 0.065 + 0.03 * Math.sin(t * 2.0);
+        for (const a of charAuras) {
+          const ax = w * a.x;
+          const ay = h * a.y + (prefersReduced ? 0 : Math.sin(t * 1.9 + a.phase) * 1.5);
+          const ar = w * a.r;
+          const g = ctx.createRadialGradient(ax, ay, 0, ax, ay, ar);
+          g.addColorStop(0, `rgba(255, 224, 152, ${(auraPulse + 0.025 * Math.sin(t * 2.2 + a.phase)).toFixed(3)})`);
+          g.addColorStop(1, 'rgba(255, 210, 130, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(ax, ay, ar, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 2. Soft twinkling Christmas tree star & miniature fairy lights inside the globe
+        const starAlpha = 0.28 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2.9));
+        const sx = w * STAR_X;
+        const sy = h * STAR_Y;
+        const starGrad = ctx.createRadialGradient(sx, sy, 0, sx, sy, w * 0.11);
+        starGrad.addColorStop(0, `rgba(255, 250, 210, ${starAlpha.toFixed(3)})`);
+        starGrad.addColorStop(0.45, `rgba(255, 218, 128, ${(starAlpha * 0.48).toFixed(3)})`);
+        starGrad.addColorStop(1, 'rgba(255, 200, 100, 0)');
+        ctx.fillStyle = starGrad;
+        ctx.beginPath();
+        ctx.arc(sx, sy, w * 0.11, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (const tl of treeLights) {
+          const lx = w * tl.x;
+          const ly = h * tl.y;
+          const la = 0.16 + 0.20 * (0.5 + 0.5 * Math.sin(t * 2.4 + tl.phase));
+          ctx.fillStyle = `${tl.col}${la.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(lx, ly, w * 0.018, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 3. Continuous, seamless swirling snow particles strictly inside the dome ellipse
+        for (const f of flakes) {
+          if (!prefersReduced) {
+            f.v += f.speed * dt;
+            f.u += f.drift * dt;
+            if (f.v > 1.08) {
+              f.v = -1.06;
+              f.u = (Math.random() - 0.5) * 1.65;
+            }
+            if (f.u > 1.05) f.u = -1.02;
+            if (f.u < -1.05) f.u = 1.02;
+          }
+
+          const swirl = prefersReduced ? 0 : Math.sin(t * f.swirlFreq + f.phase + f.v * 2.4) * f.swirlAmp;
+          const nx = f.u + swirl;
+          const ny = f.v;
+          const px = cx + nx * rx;
+          const py = cy + ny * ry;
+
+          // Smooth radial & top/bottom fade so flakes NEVER pop or disappear abruptly
+          const radialDist = Math.hypot(nx, ny);
+          const edgeFade = Math.max(0, Math.min(1, (1.0 - radialDist) / 0.24));
+          const topFade = Math.max(0, Math.min(1, (ny + 1.06) / 0.22));
+          const botFade = Math.max(0, Math.min(1, (1.06 - ny) / 0.26));
+          const alpha = f.baseAlpha * edgeFade * topFade * botFade;
+          if (alpha <= 0.02) continue;
+
+          if (f.r >= 2.2) {
+            const fg = ctx.createRadialGradient(px, py, 0, px, py, f.r * 1.45);
+            fg.addColorStop(0, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+            fg.addColorStop(1, 'rgba(235, 246, 255, 0)');
+            ctx.fillStyle = fg;
+            ctx.beginPath();
+            ctx.arc(px, py, f.r * 1.45, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = `rgba(255, 253, 248, ${alpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(px, py, f.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 4. Delicate curved glass highlight sheen
+        const sheenAlpha = 0.14 + 0.04 * Math.sin(t * 1.3);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${sheenAlpha.toFixed(3)})`;
+        ctx.lineWidth = Math.max(2, w * 0.018);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx * 0.88, ry * 0.88, 0, Math.PI * 1.12, Math.PI * 1.40);
+        ctx.stroke();
+
+        ctx.restore();
+
+        this.globeRafId = requestAnimationFrame(renderFrame);
+      };
+
+      this.globeRafId = requestAnimationFrame(renderFrame);
     }
 
     // ── Handwritten Christmas Letter Modal ──
@@ -828,58 +1032,125 @@
       document.getElementById('btn-banner-close')?.addEventListener('click', () => this.dismissDinnerBanner());
     }
 
-    // Unified framed DialogueBox used by normal dialogue, Santa event, AND Christmas Eve dinner!
+    // Persistent DialogueBox DOM tree: updates speaker, portrait & text in place so
+    // character names NEVER flicker, disappear, or replay container animations!
+    ensureDialogueDom() {
+      if (this.dlgEls && this.dlgEls.backdrop.isConnected) return this.dlgEls;
+      this.els.dialogue.innerHTML = `
+        <div class="dialogue-backdrop safe-bottom" id="dialogue-backdrop" style="display:none;">
+          <div class="dialogue-card" id="dialogue-card" role="dialog" aria-live="polite">
+            <div class="portrait-frame" id="dialogue-portrait-frame" data-char="default">
+              <span class="portrait-corner tl" aria-hidden="true"></span>
+              <span class="portrait-corner tr" aria-hidden="true"></span>
+              <span class="portrait-corner bl" aria-hidden="true"></span>
+              <span class="portrait-corner br" aria-hidden="true"></span>
+              <img class="portrait-img" id="dialogue-portrait-img" alt="" />
+            </div>
+            <div class="dialogue-body">
+              <div class="dialogue-header">
+                <span class="dialogue-speaker" id="dialogue-speaker"></span>
+                <span class="dialogue-hint" id="dialogue-hint" style="visibility:hidden;"></span>
+              </div>
+              <p class="dialogue-text" id="dialogue-text"></p>
+            </div>
+          </div>
+        </div>
+      `;
+      const backdrop = document.getElementById('dialogue-backdrop');
+      const card = document.getElementById('dialogue-card');
+      const frame = document.getElementById('dialogue-portrait-frame');
+      const img = document.getElementById('dialogue-portrait-img');
+      const speaker = document.getElementById('dialogue-speaker');
+      const hint = document.getElementById('dialogue-hint');
+      const text = document.getElementById('dialogue-text');
+
+      img.addEventListener('error', () => {
+        frame.style.display = 'none';
+      });
+      img.addEventListener('load', () => {
+        img.classList.remove('is-swapping');
+      });
+      backdrop.addEventListener('click', () => {
+        if (this.lastDlgInteractive) {
+          this.advanceInteractiveDialogue();
+        }
+      });
+
+      this.dlgEls = { backdrop, card, frame, img, speaker, hint, text };
+      this.lastDlgPortraitSrc = '';
+      this.lastDlgSpeaker = '';
+      this.lastDlgCharKey = '';
+      this.lastDlgInteractive = false;
+      return this.dlgEls;
+    }
+
     renderDialogue() {
+      const { speakerToCharKey } = window.XmasApp;
       const eventLine =
         this.santaState === 'PLAYING'
           ? this.santaDialogue
           : this.dinnerState === 'PLAYING'
             ? this.dinnerDialogue
             : null;
+      const isInteractive = !eventLine;
+      const line = eventLine || this.dialogueLines[this.dialogueIndex] || null;
+      const els = this.ensureDialogueDom();
 
-      if (eventLine) {
-        this.els.dialogue.innerHTML = `
-          <div class="dialogue-backdrop safe-bottom">
-            <div class="dialogue-card" role="dialog" aria-live="polite">
-              ${this.buildPortraitFrame(eventLine)}
-              <div class="dialogue-body">
-                <div class="dialogue-header">
-                  <span class="dialogue-speaker">${escapeHtml(eventLine.speaker)}</span>
-                </div>
-                <p class="dialogue-text">${escapeHtml(eventLine.text)}</p>
-              </div>
-            </div>
-          </div>
-        `;
-        return;
-      }
-
-      const line = this.dialogueLines[this.dialogueIndex];
       if (!line) {
-        this.els.dialogue.innerHTML = '';
+        els.backdrop.style.display = 'none';
+        els.backdrop.classList.remove('interactive');
+        els.card.classList.remove('clickable');
+        this.lastDlgInteractive = false;
         return;
       }
-      const fullLen = (line.text || '').length;
-      const done = this.dialogueShown >= fullLen;
-      this.els.dialogue.innerHTML = `
-        <div class="dialogue-backdrop interactive safe-bottom" id="dialogue-backdrop">
-          <div class="dialogue-card clickable" id="dialogue-card" role="dialog" aria-live="polite">
-            ${this.buildPortraitFrame(line)}
-            <div class="dialogue-body">
-              <div class="dialogue-header">
-                <span class="dialogue-speaker">${escapeHtml(line.speaker)}</span>
-                <span class="dialogue-hint">
-                  ${done ? `${this.dialogueIndex < this.dialogueLines.length - 1 ? 'Next' : 'Close'}${svgIcon('chevron-right', 14)}` : ''}
-                </span>
-              </div>
-              <p class="dialogue-text">${escapeHtml(line.text.slice(0, this.dialogueShown))}</p>
-            </div>
-          </div>
-        </div>
-      `;
-      document.getElementById('dialogue-backdrop')?.addEventListener('click', () => {
-        this.advanceInteractiveDialogue();
-      });
+
+      els.backdrop.style.display = 'flex';
+      els.backdrop.classList.toggle('interactive', isInteractive);
+      els.card.classList.toggle('clickable', isInteractive);
+      this.lastDlgInteractive = isInteractive;
+
+      // Update speaker name strictly in place (never recreates node!)
+      const speakerText = line.speaker || '';
+      if (this.lastDlgSpeaker !== speakerText) {
+        els.speaker.textContent = speakerText;
+        this.lastDlgSpeaker = speakerText;
+      }
+
+      // Update portrait frame accent & image independently of speaker name
+      if (line.portrait) {
+        const charKey = line.key || line.charKey || (speakerToCharKey ? speakerToCharKey(line.speaker) : null) || 'default';
+        els.frame.style.display = 'flex';
+        if (this.lastDlgCharKey !== charKey) {
+          els.frame.setAttribute('data-char', charKey);
+          this.lastDlgCharKey = charKey;
+        }
+        if (this.lastDlgPortraitSrc !== line.portrait) {
+          els.img.classList.add('is-swapping');
+          els.img.alt = speakerText;
+          els.img.src = line.portrait;
+          this.lastDlgPortraitSrc = line.portrait;
+          if (els.img.complete) els.img.classList.remove('is-swapping');
+        }
+      } else {
+        els.frame.style.display = 'none';
+        this.lastDlgPortraitSrc = '';
+      }
+
+      // Update body text & next/close hint cleanly in place
+      if (eventLine) {
+        els.text.textContent = eventLine.text || '';
+        els.hint.style.visibility = 'hidden';
+      } else {
+        const fullText = line.text || '';
+        const done = this.dialogueShown >= fullText.length;
+        els.text.textContent = fullText.slice(0, this.dialogueShown);
+        if (done) {
+          els.hint.innerHTML = `${this.dialogueIndex < this.dialogueLines.length - 1 ? 'Next' : 'Close'}${svgIcon('chevron-right', 14)}`;
+          els.hint.style.visibility = 'visible';
+        } else {
+          els.hint.style.visibility = 'hidden';
+        }
+      }
     }
 
     renderModals() {
@@ -908,25 +1179,21 @@
 
       if (this.globeOpen) {
         const sparkles = [
-          'left:16%;top:22%;animation-delay:0s',
-          'left:82%;top:26%;animation-delay:0.6s',
-          'left:24%;top:72%;animation-delay:1.1s',
-          'left:78%;top:70%;animation-delay:0.4s',
-          'left:48%;top:12%;animation-delay:0.8s',
-          'left:64%;top:80%;animation-delay:1.4s',
+          'left:14%;top:22%;animation-delay:0s',
+          'left:84%;top:24%;animation-delay:0.6s',
+          'left:22%;top:72%;animation-delay:1.1s',
+          'left:80%;top:70%;animation-delay:0.4s',
+          'left:50%;top:10%;animation-delay:0.8s',
+          'left:68%;top:80%;animation-delay:1.4s',
         ];
-        const flakes = Array.from({ length: 14 }, (_, i) =>
-          `<span class="globe-flake animate-globe-snow" style="left:${18 + ((i * 37) % 64)}%;top:${18 + ((i * 23) % 34)}%;width:${3 + (i % 3)}px;height:${3 + (i % 3)}px;animation-delay:${(i * 0.24).toFixed(2)}s;animation-duration:${(2.5 + (i % 3) * 0.7).toFixed(2)}s;"></span>`
-        ).join('');
         this.els.modals.innerHTML = `
-          <div class="globe-backdrop" role="dialog" aria-modal="true" aria-label="Special Christmas Snow Globe">
+          <div class="globe-backdrop animate-globe-fade" role="dialog" aria-modal="true" aria-label="Special Christmas Snow Globe">
             ${sparkles.map((st) => `<span class="globe-sparkle-dot animate-gentle-pulse" style="${st}"></span>`).join('')}
             <div class="globe-inner animate-title-in">
               <div class="globe-halo animate-gentle-pulse"></div>
               <div class="globe-stage animate-soft-float">
-                <img src="./assets/props/snow_globe.png" alt="Enchanted snow globe gift" class="globe-img pixelated" />
-                <div class="globe-snow-layer">${flakes}</div>
-                <span class="globe-star animate-gentle-pulse">${svgIcon('sparkles', 20)}</span>
+                <img src="./assets/props/snow_globe.png" alt="Enchanted snow globe featuring Yana and Santa Klaus" class="globe-img pixelated" />
+                <canvas id="globe-snow-canvas" class="globe-canvas" aria-hidden="true"></canvas>
               </div>
               <h2 class="globe-title font-display">A Special Christmas Snow Globe</h2>
               <p class="globe-desc">
@@ -940,12 +1207,16 @@
             </div>
           </div>
         `;
+        this.startGlobeAnimation();
         document.getElementById('btn-globe-continue')?.addEventListener('click', () => {
           this.closeSnowGlobe();
           this.handlers.onSnowGlobeContinue?.();
         });
         return;
       }
+
+      // Ensure snow globe canvas RAF stops cleanly whenever snow globe modal is not open
+      this.stopGlobeAnimation();
 
       if (this.letterOpen) {
         const showCloseX = this.letterReopened;
