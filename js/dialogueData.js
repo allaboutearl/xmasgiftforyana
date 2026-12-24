@@ -350,6 +350,25 @@
     }),
   ];
 
+  // 2b. Short warm pre-dinner gathering conversation while everyone stands close together before sitting!
+  const DINNER_GATHERING_LINES = [
+    line('yana', 'Yana', 'love', "I'm so happy we're all together right here. Everything smells amazing tonight!", {
+      duration: 4800,
+      pauseAfter: 500,
+      emote: 'fx_heart',
+    }),
+    line('zerotwo', 'Zero Two', 'happy', "Ooh, look at those candles on the table! Someone went all out for Christmas Eve!", {
+      duration: 4800,
+      pauseAfter: 500,
+      emote: 'fx_sparkle',
+    }),
+    line('santa', 'Santa Klaus', 'happy', "Ho ho! Well then, what are we waiting for? Let's grab our seats around the table and feast!", {
+      duration: 5000,
+      pauseAfter: 600,
+      emote: 'fx_laugh',
+    }),
+  ];
+
   // 3. Long, lively, continuous anime-crossover Christmas Eve dinner conversation!
   //    Every character keeps their authentic anime voice, Yuno participates warmly & intensely on chair_6,
   //    Usagi eats constantly from the giant floor food pile, and Yana × Santa Klaus share affectionate moments.
@@ -584,6 +603,7 @@
     CINEMATIC_CAPTIONS,
     DINNER_CALL_LINES,
     DINNER_REACTION_LINES,
+    DINNER_GATHERING_LINES,
     DINNER_CONVERSATION_LINES,
     DINNER_ENDING_LINES,
     DINNER_AFTER_DIALOGUE,

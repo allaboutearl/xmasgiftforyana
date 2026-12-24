@@ -127,6 +127,12 @@
         christmasAudio.playClick();
         sceneRef?.finishDinnerEvent();
       },
+      onViewportChange: () => {
+        if (window.XmasApp.game?.scale) {
+          window.XmasApp.game.scale.refresh();
+        }
+        sceneRef?.handleResize();
+      },
     });
 
     const unlockOnce = () => {

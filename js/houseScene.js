@@ -1143,9 +1143,11 @@
     getBaseZoom() {
       const w = this.scale.width;
       const h = this.scale.height;
-      const minDim = Math.min(w, h);
       if (w < 640 && h > w) return 1.06;
-      if (minDim < 500) return 0.98;
+      if (w > h && h <= 540) {
+        return Math.max(0.88, Math.min(1.06, (h / 410) * 0.96));
+      }
+      if (Math.min(w, h) < 500) return 0.98;
       if (w >= 1100) return 1.28;
       return 1.12;
     }
@@ -1153,8 +1155,7 @@
     getCloseUpZoom() {
       const w = this.scale.width;
       const h = this.scale.height;
-      const minDim = Math.min(w, h);
-      const factor = minDim < 480 ? 1.52 : 1.66;
+      const factor = (w > h && h <= 540) ? 1.44 : Math.min(w, h) < 480 ? 1.52 : 1.66;
       return Math.min(2.2, this.baseZoom * factor);
     }
 

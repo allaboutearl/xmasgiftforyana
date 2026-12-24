@@ -68,6 +68,7 @@
 
     reset() {
       this.destroy();
+      this.scene.cameras?.main?.resetFX?.();
       this.state = 'LOCKED';
       this.stoppingEating = false;
       this.sittingDone.clear();
@@ -242,9 +243,9 @@
       return true;
     }
 
-    // ACT 1: Yana calls everyone from beside the dining table -> ALL six react from where they stand!
+    // ACT 1: Yana calls everyone from beside the dining table -> smooth fade to black!
     playCallSequence() {
-      const { DINNER_CALL_LINES, DINNER_REACTION_LINES, christmasAudio } = window.XmasApp;
+      const { DINNER_CALL_LINES } = window.XmasApp;
       const callLine = DINNER_CALL_LINES[0];
       this.setDialogue(callLine);
       this.setCaption('');
@@ -253,50 +254,136 @@
         this.scene.spawnBubble(this.scene.yana.x + 14, this.scene.yana.y - 64, 'fx_sparkle');
       });
 
-      let cursor = callLine.duration + callLine.pauseAfter;
+      const fadeStartMs = callLine.duration + callLine.pauseAfter;
 
-      DINNER_REACTION_LINES.forEach((line, idx) => {
+      // Immediately after Yana finishes calling everyone, smoothly fade to black!
+      this.schedule(fadeStartMs, () => {
+        this.setDialogue(null);
+        this.setCaption('');
+        this.transitionToGatheringScene();
+      });
+    }
+
+    // ACT 1.5: Fade to completely black (~600ms), hold black (~1000ms), assemble all 7 standing together, fade back in (~650ms)!
+    transitionToGatheringScene() {
+      const { DINING_EVENT_LAYOUT } = window.XmasApp;
+      const cam = this.scene.cameras.main;
+      const FADE_OUT_MS = 600;
+      const BLACK_HOLD_MS = 1000;
+      const FADE_IN_MS = 650;
+
+      if (cam?.fadeOut) {
+        cam.fadeOut(FADE_OUT_MS, 0, 0, 0);
+      }
+
+      // While the screen is completely black, gently assemble all 7 characters in one close standing group
+      this.schedule(FADE_OUT_MS + 40, () => {
+        this.revealDiningAtmosphere();
+
+        const spots = DINING_EVENT_LAYOUT.gatheringSpots || {};
+        const allKeys = ['yana', 'santa', 'reze', 'zerotwo', 'lucy', 'yuno', 'usagi'];
+        allKeys.forEach((key) => {
+          this.releaseCharacterPose(key);
+          const sp = this.getSprite(key);
+          const spot = spots[key];
+          if (!sp || !spot) return;
+
+          if (key === 'santa') {
+            if (this.scene.santaNpc) {
+              this.scene.santaNpc.path = [];
+              this.scene.santaNpc.target = null;
+              this.scene.santaNpc.state = 'EVENT';
+              this.scene.santaNpc.facing = spot.facing || 'down';
+            }
+          } else if (key === 'usagi') {
+            this.scene.usagiState = 'event';
+          } else if (key !== 'yana' && this.scene.npcs?.[key]) {
+            this.scene.npcs[key].path = [];
+            this.scene.npcs[key].target = null;
+            this.scene.npcs[key].state = 'EVENT';
+            this.scene.npcs[key].facing = spot.facing || 'down';
+          } else if (key === 'yana') {
+            this.scene.facing = spot.facing || 'down';
+          }
+
+          sp.setRotation(0);
+          sp.setVisible(true).setAlpha(1);
+          sp.setPosition(spot.x, spot.y);
+          sp.setDepth(spot.y);
+          this.scene.setCharAnimState?.(sp, key, 'idle_standing', spot.facing || 'down', { force: true });
+        });
+
+        // Position camera cleanly over the cozy pre-dinner gathering (with table glowing behind them!)
+        const gf = DINING_EVENT_LAYOUT.gatheringFocus || { x: DINING_EVENT_LAYOUT.tableCenterX, y: 19.65 * window.XmasApp.TILE };
+        const isShortLandscape = cam.height <= 540 && cam.width > cam.height;
+        const base = this.scene.getBaseZoom?.() || 1.08;
+        const targetZoom = isShortLandscape ? Math.max(base * 0.94, Math.min(base * 1.12, 1.08)) : Math.min(2.0, base * 1.14);
+        cam.stopFollow();
+        cam.zoomEffect?.reset();
+        cam.panEffect?.reset();
+        cam.setZoom(targetZoom);
+        cam.centerOn(gf.x, gf.y + (isShortLandscape ? 16 : 6));
+      });
+
+      // Hold completely black for ~1 full second, then smoothly fade back into the gathering scene!
+      this.schedule(FADE_OUT_MS + BLACK_HOLD_MS, () => {
+        if (cam?.fadeIn) {
+          cam.fadeIn(FADE_IN_MS, 0, 0, 0);
+        }
+        this.schedule(FADE_IN_MS + 180, () => {
+          this.playGatheringConversation();
+        });
+      });
+    }
+
+    // ACT 1.6: Cozy standing pre-dinner gathering conversation — NO sitting yet!
+    playGatheringConversation() {
+      const { DINNER_REACTION_LINES, DINNER_GATHERING_LINES, christmasAudio } = window.XmasApp;
+      const lines = [...(DINNER_REACTION_LINES || []), ...(DINNER_GATHERING_LINES || [])];
+
+      let cursor = 0;
+      lines.forEach((line, idx) => {
         this.schedule(cursor, () => {
           const sp = this.getSprite(line.key);
           if (sp && sp.visible) {
-            if (idx === 0 || idx === 3 || idx === 4) {
-              this.scene.focusCameraCinematic?.(
-                sp.x * 0.52 + this.scene.yana.x * 0.48,
-                sp.y * 0.52 + this.scene.yana.y * 0.48 - 18,
-                1.05,
-                650
-              );
-            }
+            // Subtle standing reactions so the huddle feels alive and natural
             if (line.key === 'usagi') {
               christmasAudio.playUsagiSound();
-              this.scene.setCharAnimState?.(sp, 'usagi', 'sitting_transition', 'down', { force: true });
+              this.scene.setCharAnimState?.(sp, 'usagi', 'idle_standing', 'left', { force: true });
               this.tween({
                 targets: sp,
-                y: sp.y - 10,
-                duration: 180,
+                y: sp.y - 9,
+                duration: 165,
                 yoyo: true,
                 repeat: 1,
                 ease: 'Sine.easeOut',
               });
             } else if (line.key === 'santa') {
               christmasAudio.playChristmasBells(true);
-              if (!this.scene.santaNpc?.sitting) {
+              if (this.scene.anims.exists('santa_wave_pose')) {
                 sp.play('santa_wave_pose', true);
               }
             } else {
-              christmasAudio.playChime(523.25 + idx * 42);
+              christmasAudio.playChime(523.25 + (idx % 5) * 38);
+              this.tween({
+                targets: sp,
+                rotation: line.key === 'zerotwo' ? 0.04 : -0.025,
+                duration: 190,
+                yoyo: true,
+                ease: 'Sine.easeInOut',
+              });
             }
             this.scene.spawnBubble(sp.x, sp.y - (line.key === 'usagi' ? 42 : 68), line.emote || 'fx_sparkle');
           }
           this.setDialogue(line);
         });
-        cursor += line.duration + line.pauseAfter;
+        cursor += line.duration + (line.pauseAfter !== undefined ? line.pauseAfter : 500);
       });
 
-      // ACT 2 starts strictly AFTER Yana's call AND all 6 reactions finish!
+      // Only AFTER their gathering conversation finishes do they walk smoothly to their seats!
       this.schedule(cursor, () => {
         this.setDialogue(null);
-        this.setCaption('Everyone walks cheerfully toward the glowing dining table...');
+        this.setCaption('Everyone heads cheerfully to their seats around the table...');
         this.beginWalkingArrival();
       });
     }
@@ -999,6 +1086,7 @@
     destroy() {
       this.clearTimersAndTweens();
       this.clearProps();
+      this.scene.cameras?.main?.resetFX?.();
     }
   }
 

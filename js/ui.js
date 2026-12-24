@@ -146,8 +146,34 @@
       this.joyPointerId = null;
       this.joyBaseRect = null;
 
+      // Layout mode tracking (auto-adapts seamlessly on rotation / resize)
+      this.layoutMode = 'desktop';
+      this.orientTimer = null;
+      this.boundViewportHandler = () => {
+        this.updateLayoutMode();
+        if (this.orientTimer) clearTimeout(this.orientTimer);
+        this.orientTimer = setTimeout(() => {
+          this.updateLayoutMode();
+          this.handlers.onViewportChange?.();
+        }, 120);
+      };
+      window.addEventListener('resize', this.boundViewportHandler, { passive: true });
+      window.addEventListener('orientationchange', this.boundViewportHandler, { passive: true });
+
       this.buildContainers();
+      this.updateLayoutMode();
       this.render();
+    }
+
+    updateLayoutMode() {
+      const w = window.innerWidth || document.documentElement.clientWidth || 960;
+      const h = window.innerHeight || document.documentElement.clientHeight || 540;
+      let next = 'desktop';
+      if (w > h && h <= 540) next = 'mobile-landscape';
+      else if (w < 640) next = 'mobile-portrait';
+      this.layoutMode = next;
+      const appRoot = document.querySelector('.app-root');
+      if (appRoot) appRoot.setAttribute('data-layout', next);
     }
 
     buildContainers() {
@@ -911,7 +937,10 @@
       const joy = document.getElementById('virtual-joystick');
       const knob = document.getElementById('virtual-joystick-knob');
       if (joy && knob) {
-        const radius = 38;
+        const getRadius = () => {
+          const w = this.joyBaseRect?.width || joy.getBoundingClientRect().width || 116;
+          return Math.max(24, Math.round(w * 0.33));
+        };
         const resetJoy = () => {
           this.joyPointerId = null;
           joy.classList.remove('is-active');
@@ -920,6 +949,7 @@
         };
         const updateJoy = (clientX, clientY) => {
           if (!this.joyBaseRect) return;
+          const radius = getRadius();
           const cx = this.joyBaseRect.left + this.joyBaseRect.width / 2;
           const cy = this.joyBaseRect.top + this.joyBaseRect.height / 2;
           let dx = clientX - cx;
@@ -1195,15 +1225,17 @@
                 <img src="./assets/props/snow_globe.png" alt="Enchanted snow globe featuring Yana and Santa Klaus" class="globe-img pixelated" />
                 <canvas id="globe-snow-canvas" class="globe-canvas" aria-hidden="true"></canvas>
               </div>
-              <h2 class="globe-title font-display">A Special Christmas Snow Globe</h2>
-              <p class="globe-desc">
-                ${this.globeKeepsake
-                  ? 'Snowflakes swirl softly inside the glass — a tiny keepsake from Klaus to keep beside the tree forever.'
-                  : 'Snowflakes swirl gently inside the glass, glowing with the warmth of everyone celebrating together tonight.'}
-              </p>
-              <button type="button" id="btn-globe-continue" class="btn-primary-festive">
-                ${this.globeKeepsake ? 'Close' : 'Continue'}
-              </button>
+              <div class="globe-copy">
+                <h2 class="globe-title font-display">A Special Christmas Snow Globe</h2>
+                <p class="globe-desc">
+                  ${this.globeKeepsake
+                    ? 'Snowflakes swirl softly inside the glass — a tiny keepsake from Klaus to keep beside the tree forever.'
+                    : 'Snowflakes swirl gently inside the glass, glowing with the warmth of everyone celebrating together tonight.'}
+                </p>
+                <button type="button" id="btn-globe-continue" class="btn-primary-festive">
+                  ${this.globeKeepsake ? 'Close' : 'Continue'}
+                </button>
+              </div>
             </div>
           </div>
         `;
@@ -1420,9 +1452,13 @@
       }
 
       area.innerHTML = html;
-      if (!this.letterReopened) {
-        const scroller = document.getElementById('letter-scroll');
-        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      const scroller = document.getElementById('letter-scroll');
+      if (scroller) {
+        if (!this.letterReopened) {
+          scroller.scrollTop = scroller.scrollHeight;
+        } else {
+          scroller.scrollTop = 0;
+        }
       }
     }
 

@@ -4,11 +4,10 @@
   window.XmasApp = window.XmasApp || {};
   window.XmasApp.LETTER_PARAGRAPHS = [
   'merry christmas, my darling',
-  'i made this little christmas world for you because i wanted to give you something different. something you could explore, something that would make you smile, and something that would remind you how special you are to me',
-  'every little detail was made with you in mind. thank you for being part of my life and for giving me so many moments worth remembering. i may not always have the perfect words to express how much you mean to me, but i hope the little things i do for you can show it in their own way',
-  'i hope this christmas brings you happiness, comfort, and beautiful memories. you deserve so many good things, not just today but every day ',
-  'and whenever you visit this little house, i hope it reminds you that someone put so much thought into making something special just for you',
-  'merry christmas, my favorite person',
+  'i made this little christmas world for you because i wanted to give you something different. something you could explore, something that would make you smile, and something that would remind you how special you are to me.',
+  "i really like having you in my life. i like hearing about your day, talking about random things with you, laughing at silly stuff, and even just spending time with you without doing anything special. it's the little things with you that make me happy and i don't think i'll ever get tired of telling you how much you mean to me. even if i say it every day, i still feel like there are so many things i want you to know. i know there are times when i can be hard to understand. there are times when i don't say the right words or show my love in the best way. i'm still learning how to be better, and i hope you can be patient with me as i learn. i'll do my best to listen to you, understand you, and make sure you never feel like your feelings don't matter to me.",
+  "whenever you visit this little house, i hope it reminds you that someone put so much thought into making something special just for you. i love you, darling. not just for what we have right now, but for all the little things we have yet to share. i'm glad i get to do life with you, one day at a time",
+  'merry christmas, my favorite person.',
 ];
   window.XmasApp.SIGNATURE_STROKES = [
   // Distinctive capital "K" left stem with gentle top serif and slight slant

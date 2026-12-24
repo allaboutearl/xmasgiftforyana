@@ -327,6 +327,20 @@
       y: 16.55 * TILE,
       facing: 'left',
     },
+    // Cozy pre-dinner standing gathering right below the glowing dining table (after fade-to-black!)
+    gatheringFocus: {
+      x: 26.6 * TILE,
+      y: 19.65 * TILE,
+    },
+    gatheringSpots: {
+      yana:    { x: 25.95 * TILE, y: 20.15 * TILE, facing: 'down' },
+      santa:   { x: 27.25 * TILE, y: 20.15 * TILE, facing: 'down' },
+      reze:    { x: 24.45 * TILE, y: 20.75 * TILE, facing: 'right' },
+      zerotwo: { x: 25.05 * TILE, y: 21.65 * TILE, facing: 'up' },
+      lucy:    { x: 26.60 * TILE, y: 21.85 * TILE, facing: 'up' },
+      yuno:    { x: 28.15 * TILE, y: 21.65 * TILE, facing: 'up' },
+      usagi:   { x: 28.80 * TILE, y: 20.75 * TILE, facing: 'left' },
+    },
     seats: {
       reze:    { seatId: 'chair_1', x: 24.6 * TILE, y: 14.56 * TILE, approachX: 24.6 * TILE, approachY: 13.2 * TILE, facing: 'down', depth: 14.78 * TILE, exitX: 24.6 * TILE, exitY: 13.25 * TILE },
       yana:    { seatId: 'chair_2', x: 26.6 * TILE, y: 14.56 * TILE, approachX: 26.6 * TILE, approachY: 13.2 * TILE, facing: 'down', depth: 14.78 * TILE, exitX: 26.6 * TILE, exitY: 13.25 * TILE },
