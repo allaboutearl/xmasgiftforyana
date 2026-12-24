@@ -472,34 +472,103 @@ canvas {
 .cinematic-caption-wrap {
   display: flex;
   justify-content: center;
-  padding: 0 1.25rem 2rem;
+  padding: 0 1.25rem 1.25rem;
 }
 
 .caption-bar {
   margin: 0;
-  max-width: 38rem;
-  border-radius: 12px;
-  background: rgba(20, 14, 20, 0.76);
-  padding: 0.55rem 1.2rem;
+  max-width: 34rem;
+  border-radius: 10px;
+  background: rgba(20, 14, 20, 0.78);
+  padding: 0.42rem 0.95rem;
   text-align: center;
-  font-size: 0.9rem;
-  line-height: 1.5;
+  font-size: 0.82rem;
+  line-height: 1.42;
   color: var(--text-cream);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  border: 1px solid rgba(235, 198, 128, 0.16);
+  border: 1px solid rgba(235, 198, 128, 0.18);
 }
 
-.event-caption-wrap {
+/* ── Unified Bottom Story Stack: Narrator Notification + Compact Dialogue Box ── */
+.bottom-story-stack {
   pointer-events: none;
   position: fixed;
   left: 0;
   right: 0;
-  top: 0.85rem;
-  z-index: 32;
+  bottom: 0;
+  z-index: 42;
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0;
+  padding: 0 max(0.75rem, env(safe-area-inset-right)) max(0.65rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  transition: gap 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bottom-story-stack.has-dialogue {
+  gap: 0.36rem;
+}
+
+.narrator-slot {
+  pointer-events: none;
+  display: flex;
+  width: 100%;
   justify-content: center;
-  padding: 0 1rem;
+}
+
+.narrator-bar {
+  margin: 0;
+  max-width: min(92vw, 24rem);
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(6px);
+  padding: 0 0.72rem;
+  border-radius: 9px;
+  border: 0 solid rgba(235, 198, 128, 0.28);
+  background: rgba(24, 15, 20, 0.88);
+  color: #f3e4cb;
+  text-align: center;
+  font-size: 0.76rem;
+  line-height: 1.36;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition:
+    opacity 0.22s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    max-height 0.24s ease,
+    padding 0.22s ease,
+    font-size 0.22s ease,
+    border-width 0.22s ease;
+}
+
+.narrator-bar.is-visible {
+  max-height: 4.5rem;
+  opacity: 1;
+  transform: translateY(0);
+  padding: 0.32rem 0.76rem;
+  border-width: 1px;
+}
+
+/* When dialogue is active, narrator announcement sits directly above it as a smaller secondary notification */
+.bottom-story-stack.has-dialogue .narrator-bar.is-visible {
+  max-width: min(86vw, 22rem);
+  font-size: 0.69rem;
+  line-height: 1.3;
+  padding: 0.22rem 0.64rem;
+  background: rgba(24, 15, 20, 0.84);
+  border-color: rgba(235, 198, 128, 0.24);
+  color: #ebd9bd;
+}
+
+.dialogue-slot {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  pointer-events: none;
 }
 
 .title-card-backdrop {
@@ -723,20 +792,29 @@ canvas {
   transform: scale(0.94);
 }
 
-/* ── Dialogue Box & Decorative Pixel-Art Portrait Frames (ALL 7 characters!) ── */
+/* ── Compact Dialogue Box & Decorative Pixel-Art Portrait Frames (ALL 7 characters!) ── */
 .dialogue-backdrop {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 42;
   display: flex;
+  width: 100%;
   justify-content: center;
-  padding: 0 0.75rem 1rem;
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(8px);
   pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    max-height 0.24s ease;
 }
 
-.dialogue-backdrop.interactive {
+.dialogue-backdrop.is-visible {
+  max-height: 10rem;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.dialogue-backdrop.interactive.is-visible {
   pointer-events: auto;
 }
 
@@ -744,18 +822,18 @@ canvas {
   position: relative;
   display: flex;
   width: 100%;
-  max-width: 44rem;
+  max-width: 32rem;
   align-items: flex-end;
-  gap: 0.95rem;
-  border-radius: 14px;
+  gap: 0.6rem;
+  border-radius: 10px;
   border: 2px solid #cfa55b;
   background:
-    linear-gradient(180deg, rgba(42, 26, 31, 0.97) 0%, rgba(28, 18, 22, 0.97) 100%);
-  padding: 0.78rem 0.95rem 0 0.95rem;
+    linear-gradient(180deg, rgba(42, 26, 31, 0.96) 0%, rgba(28, 18, 22, 0.97) 100%);
+  padding: 0.42rem 0.68rem 0 0.56rem;
   box-shadow:
-    0 20px 50px rgba(0, 0, 0, 0.72),
+    0 12px 30px rgba(0, 0, 0, 0.62),
     0 0 0 2px #241317,
-    inset 0 0 0 1px rgba(255, 232, 178, 0.22);
+    inset 0 0 0 1px rgba(255, 232, 178, 0.2);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
@@ -770,9 +848,9 @@ canvas {
   content: '';
   pointer-events: none;
   position: absolute;
-  inset: 4px;
-  border: 1px solid rgba(235, 198, 128, 0.18);
-  border-radius: 9px;
+  inset: 3px;
+  border: 1px solid rgba(235, 198, 128, 0.16);
+  border-radius: 6px;
 }
 
 .dialogue-card::after {
@@ -787,11 +865,11 @@ canvas {
   position: relative;
   z-index: 3;
   flex-shrink: 0;
-  width: 80px;
-  height: 80px;
-  padding: 4px 4px 0 4px;
+  width: 56px;
+  height: 56px;
+  padding: 2px 2px 0 2px;
   margin-bottom: 0;
-  border-radius: 8px 8px 0 0;
+  border-radius: 7px 7px 0 0;
   border: 2px solid #e7c076;
   border-bottom: none;
   background:
@@ -812,8 +890,8 @@ canvas {
 .portrait-corner {
   pointer-events: none;
   position: absolute;
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
   z-index: 3;
   background: #ffd984;
   box-shadow: 0 0 0 1px #5e391b;
@@ -857,43 +935,43 @@ canvas {
   z-index: 2;
   min-width: 0;
   flex: 1;
-  padding-bottom: 0.78rem;
+  padding-bottom: 0.4rem;
 }
 
 .dialogue-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  min-height: 1.4rem;
+  gap: 0.4rem;
+  min-height: 1.05rem;
 }
 
 .dialogue-speaker {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  min-height: 1.35rem;
+  gap: 0.35rem;
+  min-height: 1rem;
   font-family: 'Fraunces', Georgia, serif;
-  font-size: 1.05rem;
+  font-size: 0.88rem;
   font-weight: 600;
   color: var(--accent-amber);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
   white-space: nowrap;
 }
 
 .dialogue-hint {
   display: inline-flex;
   align-items: center;
-  gap: 0.2rem;
-  font-size: 0.75rem;
+  gap: 0.15rem;
+  font-size: 0.66rem;
   color: var(--text-soft);
 }
 
 .dialogue-text {
-  margin: 0.28rem 0 0;
-  min-height: 2.9rem;
-  font-size: 0.9rem;
-  line-height: 1.54;
+  margin: 0.12rem 0 0;
+  min-height: 1.7rem;
+  font-size: 0.78rem;
+  line-height: 1.38;
   color: var(--text-cream);
   word-wrap: break-word;
 }
@@ -1603,12 +1681,53 @@ canvas {
   .top-hud { padding: 0.9rem 1.25rem; }
   .room-label { font-size: 1rem; }
   .zoom-controls { right: 1.25rem; top: 5rem; }
-  .dialogue-backdrop { padding: 0 1.5rem 1.35rem; }
-  .dialogue-card { padding: 0.9rem 1.15rem 0 1.15rem; gap: 1.1rem; }
-  .portrait-frame { width: 96px; height: 96px; padding: 5px 5px 0 5px; }
-  .dialogue-body { padding-bottom: 0.9rem; }
-  .dialogue-speaker { font-size: 1.15rem; }
-  .dialogue-text { font-size: 0.96rem; min-height: 3.3rem; }
+  .bottom-story-stack {
+    padding: 0 1.25rem 0.9rem;
+  }
+  .bottom-story-stack.has-dialogue {
+    gap: 0.4rem;
+  }
+  .narrator-bar {
+    max-width: 30rem;
+    font-size: 0.8rem;
+  }
+  .narrator-bar.is-visible {
+    padding: 0.36rem 0.88rem;
+  }
+  .bottom-story-stack.has-dialogue .narrator-bar.is-visible {
+    max-width: 28rem;
+    font-size: 0.73rem;
+    padding: 0.24rem 0.72rem;
+  }
+  .dialogue-card {
+    max-width: 34rem;
+    padding: 0.48rem 0.82rem 0 0.72rem;
+    gap: 0.72rem;
+    border-radius: 11px;
+  }
+  .portrait-frame {
+    width: 64px;
+    height: 64px;
+    padding: 3px 3px 0 3px;
+  }
+  .portrait-corner {
+    width: 6px;
+    height: 6px;
+  }
+  .dialogue-body {
+    padding-bottom: 0.46rem;
+  }
+  .dialogue-speaker {
+    font-size: 0.94rem;
+  }
+  .dialogue-hint {
+    font-size: 0.68rem;
+  }
+  .dialogue-text {
+    font-size: 0.83rem;
+    line-height: 1.42;
+    min-height: 1.85rem;
+  }
   .letter-scroll { padding: 2.5rem 2.75rem 2rem; }
   .letter-paragraphs { font-size: 1.18rem; }
   .globe-stage { width: 268px; aspect-ratio: 188 / 226; }
@@ -1654,15 +1773,35 @@ canvas {
     padding: 0 max(1rem, env(safe-area-inset-left)) max(0.65rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-right));
   }
   .caption-bar {
-    max-width: min(76vw, 34rem);
-    padding: 0.36rem 0.9rem;
-    font-size: 0.78rem;
-    line-height: 1.38;
-    border-radius: 10px;
+    max-width: min(68vw, 30rem);
+    padding: 0.28rem 0.78rem;
+    font-size: 0.72rem;
+    line-height: 1.32;
+    border-radius: 9px;
   }
-  .event-caption-wrap {
-    top: max(0.4rem, env(safe-area-inset-top));
-    padding: 0 max(1rem, env(safe-area-inset-left));
+
+  /* Unified compact bottom story stack in mobile landscape */
+  .bottom-story-stack {
+    padding: 0 max(0.9rem, env(safe-area-inset-right)) max(0.36rem, env(safe-area-inset-bottom)) max(0.9rem, env(safe-area-inset-left));
+  }
+  .bottom-story-stack.has-dialogue {
+    gap: 0.26rem;
+  }
+  .narrator-bar {
+    max-width: min(66vw, 28rem);
+    font-size: 0.71rem;
+    line-height: 1.28;
+    border-radius: 8px;
+  }
+  .narrator-bar.is-visible {
+    max-height: 3.4rem;
+    padding: 0.24rem 0.68rem;
+  }
+  .bottom-story-stack.has-dialogue .narrator-bar.is-visible {
+    max-width: min(62vw, 26rem);
+    font-size: 0.65rem;
+    line-height: 1.24;
+    padding: 0.16rem 0.56rem;
   }
 
   .top-hud {
@@ -1728,44 +1867,41 @@ canvas {
     height: 22px;
   }
 
-  /* Compact, proportionate dialogue box so characters remain clearly visible above */
-  .dialogue-backdrop {
-    padding: 0 max(1rem, env(safe-area-inset-left)) max(0.45rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-right));
-  }
+  /* Extra-compact, proportionate dialogue box so characters & room stay clearly visible above */
   .dialogue-card {
-    max-width: min(74vw, 35rem);
-    padding: 0.46rem 0.72rem 0 0.72rem;
-    gap: 0.65rem;
-    border-radius: 12px;
+    max-width: min(68vw, 31rem);
+    padding: 0.36rem 0.6rem 0 0.52rem;
+    gap: 0.5rem;
+    border-radius: 10px;
   }
   .portrait-frame {
-    width: 58px;
-    height: 58px;
-    padding: 3px 3px 0 3px;
-    border-radius: 7px 7px 0 0;
+    width: 48px;
+    height: 48px;
+    padding: 2px 2px 0 2px;
+    border-radius: 6px 6px 0 0;
   }
   .dialogue-body {
-    padding-bottom: 0.46rem;
+    padding-bottom: 0.34rem;
   }
   .portrait-corner {
-    width: 5px;
-    height: 5px;
+    width: 4px;
+    height: 4px;
   }
   .dialogue-header {
-    min-height: 1.05rem;
+    min-height: 0.96rem;
   }
   .dialogue-speaker {
-    font-size: 0.88rem;
-    min-height: 1.05rem;
+    font-size: 0.82rem;
+    min-height: 0.96rem;
   }
   .dialogue-hint {
-    font-size: 0.68rem;
+    font-size: 0.62rem;
   }
   .dialogue-text {
-    margin-top: 0.14rem;
-    min-height: 2.05rem;
-    font-size: 0.78rem;
-    line-height: 1.38;
+    margin-top: 0.08rem;
+    min-height: 1.45rem;
+    font-size: 0.74rem;
+    line-height: 1.32;
   }
 
   .dinner-banner-wrap {
@@ -1959,6 +2095,11 @@ canvas {
   .animate-dinner-ending,
   .sig-stroke-animate {
     animation: none;
+  }
+  .bottom-story-stack,
+  .narrator-bar,
+  .dialogue-backdrop {
+    transition: none;
   }
   .sig-stroke {
     stroke-dashoffset: 0;

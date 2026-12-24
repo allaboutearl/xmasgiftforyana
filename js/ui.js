@@ -160,6 +160,10 @@
       window.addEventListener('resize', this.boundViewportHandler, { passive: true });
       window.addEventListener('orientationchange', this.boundViewportHandler, { passive: true });
 
+      // Persistent narrator bar timer so text clears cleanly after fade-out
+      this.narratorClearTimer = null;
+      this.lastNarratorText = '';
+
       this.buildContainers();
       this.updateLayoutMode();
       this.render();
@@ -182,9 +186,13 @@
         <div id="ui-cinematic"></div>
         <div id="ui-hud"></div>
         <div id="ui-controls"></div>
-        <div id="ui-event-caption"></div>
         <div id="ui-dinner-banner"></div>
-        <div id="ui-dialogue"></div>
+        <div id="ui-bottom-stack" class="bottom-story-stack safe-bottom">
+          <div id="ui-event-caption" class="narrator-slot" aria-live="polite">
+            <p id="narrator-bar" class="narrator-bar" aria-hidden="true"></p>
+          </div>
+          <div id="ui-dialogue" class="dialogue-slot"></div>
+        </div>
         <div id="ui-modals"></div>
       `;
       this.els = {
@@ -192,8 +200,10 @@
         cinematic: document.getElementById('ui-cinematic'),
         hud: document.getElementById('ui-hud'),
         controls: document.getElementById('ui-controls'),
-        eventCaption: document.getElementById('ui-event-caption'),
         dinnerBanner: document.getElementById('ui-dinner-banner'),
+        bottomStack: document.getElementById('ui-bottom-stack'),
+        eventCaption: document.getElementById('ui-event-caption'),
+        narratorBar: document.getElementById('narrator-bar'),
         dialogue: document.getElementById('ui-dialogue'),
         modals: document.getElementById('ui-modals'),
       };
@@ -234,6 +244,11 @@
         clearTimeout(this.dinnerBannerTimer);
         this.dinnerBannerTimer = null;
       }
+      if (this.narratorClearTimer) {
+        clearTimeout(this.narratorClearTimer);
+        this.narratorClearTimer = null;
+      }
+      this.lastNarratorText = '';
       this.mode = 'start';
       this.paused = false;
       this.restartConfirm = false;
@@ -1006,21 +1021,39 @@
     }
 
     renderEventCaption() {
+      const bar = this.els.narratorBar;
+      if (!bar) return;
       const caption =
         this.santaState === 'PLAYING'
           ? this.santaCaption
           : this.dinnerState === 'PLAYING'
             ? this.dinnerCaption
             : '';
+
+      if (this.narratorClearTimer) {
+        clearTimeout(this.narratorClearTimer);
+        this.narratorClearTimer = null;
+      }
+
       if (!caption) {
-        this.els.eventCaption.innerHTML = '';
+        bar.classList.remove('is-visible');
+        bar.setAttribute('aria-hidden', 'true');
+        this.lastNarratorText = '';
+        this.narratorClearTimer = setTimeout(() => {
+          if (!bar.classList.contains('is-visible')) {
+            bar.textContent = '';
+          }
+          this.narratorClearTimer = null;
+        }, 260);
         return;
       }
-      this.els.eventCaption.innerHTML = `
-        <div class="event-caption-wrap safe-top">
-          <p class="caption-bar">${escapeHtml(caption)}</p>
-        </div>
-      `;
+
+      if (this.lastNarratorText !== caption) {
+        bar.textContent = caption;
+        this.lastNarratorText = caption;
+      }
+      bar.setAttribute('aria-hidden', 'false');
+      bar.classList.add('is-visible');
     }
 
     renderDinnerBanner() {
@@ -1067,7 +1100,7 @@
     ensureDialogueDom() {
       if (this.dlgEls && this.dlgEls.backdrop.isConnected) return this.dlgEls;
       this.els.dialogue.innerHTML = `
-        <div class="dialogue-backdrop safe-bottom" id="dialogue-backdrop" style="display:none;">
+        <div class="dialogue-backdrop" id="dialogue-backdrop" aria-hidden="true">
           <div class="dialogue-card" id="dialogue-card" role="dialog" aria-live="polite">
             <div class="portrait-frame" id="dialogue-portrait-frame" data-char="default">
               <span class="portrait-corner tl" aria-hidden="true"></span>
@@ -1127,14 +1160,17 @@
       const els = this.ensureDialogueDom();
 
       if (!line) {
-        els.backdrop.style.display = 'none';
-        els.backdrop.classList.remove('interactive');
+        this.els.bottomStack?.classList.remove('has-dialogue');
+        els.backdrop.classList.remove('is-visible', 'interactive');
+        els.backdrop.setAttribute('aria-hidden', 'true');
         els.card.classList.remove('clickable');
         this.lastDlgInteractive = false;
         return;
       }
 
-      els.backdrop.style.display = 'flex';
+      this.els.bottomStack?.classList.add('has-dialogue');
+      els.backdrop.classList.add('is-visible');
+      els.backdrop.setAttribute('aria-hidden', 'false');
       els.backdrop.classList.toggle('interactive', isInteractive);
       els.card.classList.toggle('clickable', isInteractive);
       this.lastDlgInteractive = isInteractive;
