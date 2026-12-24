@@ -1,0 +1,6 @@
+{
+  "name": "Our Little Christmas Home",
+  "description": "A cozy, peaceful mobile-first 2D pixel-art Christmas house where Yana, Usagi, Yuno, Reze, and Zero Two celebrate Christmas together.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
